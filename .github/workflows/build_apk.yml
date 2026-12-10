@@ -53,5 +53,3 @@ steps:
       name: app-debug
       path: android/app/build/outputs/apk/debug/app-debug.apk
       retention-days: 14
-'@
-[System.IO.File]::WriteAllText("$PWD\.github\workflows\build_apk.yml", $yaml + "`n", [System.Text.UTF8Encoding]::new($false))
