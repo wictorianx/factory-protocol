@@ -1,6 +1,7 @@
 name: Build Android APK
 
 on:
+  workflow_dispatch:
   push:
     branches: ["main"]
     paths-ignore:
@@ -16,25 +17,26 @@ permissions:
 
 jobs:
   build-apk:
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
           tags: true
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "24"
           cache: "npm"
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: "temurin"
           java-version: "21"
@@ -46,21 +48,7 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
-      - name: Assemble debug APK
-        run: |
-          chmod +x android/gradlew
-          cd android
-          ./gradlew assembleDebug --build-cache
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 14
-
-
-      - name: Create and push next patch tag
+      - name: Compute next version tag
         id: next_tag
         run: |
           LATEST_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)
@@ -74,17 +62,26 @@ jobs:
             PATCH="${REST##*.}"
             NEXT_TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))"
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "$NEXT_TAG"
-          git push origin "$NEXT_TAG"
           echo "tag=$NEXT_TAG" >> "$GITHUB_OUTPUT"
 
-      - name: Bump patch tag and publish GitHub Release
-        id: release
-        uses: softprops/action-gh-release@v2
+      - name: Assemble debug APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug --build-cache -PversionCode=${{ github.run_number }} -PversionName=${{ steps.next_tag.outputs.tag }}
+          cp app/build/outputs/apk/debug/app-debug.apk "../factory-protocol-${{ steps.next_tag.outputs.tag }}.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: factory-protocol-${{ steps.next_tag.outputs.tag }}
+          path: factory-protocol-${{ steps.next_tag.outputs.tag }}.apk
+          retention-days: 14
+
+      - name: Push tag and publish GitHub Release
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.next_tag.outputs.tag }}
-          name: ${{ steps.next_tag.outputs.tag }}
+          name: Factory Protocol ${{ steps.next_tag.outputs.tag }}
           generate_release_notes: true
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          files: factory-protocol-${{ steps.next_tag.outputs.tag }}.apk
