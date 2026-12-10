@@ -8,6 +8,9 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
+    namespace "app.web.factory_protocol"
+    compileSdk rootProject.ext.has('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 37
+
     defaultConfig {
         applicationId "app.web.factory_protocol"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -15,6 +18,7 @@ android {
         versionCode project.hasProperty('versionCode') ? project.property('versionCode').toInteger() : 1
         versionName project.hasProperty('versionName') ? project.property('versionName').toString() : "0.1.0"
     }
+    
 
     buildTypes {
         release {
