@@ -1,0 +1,2061 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Factory Protocol — Factorio Incremental</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-main: #181818;
+      --bg-panel: #1f1f1f;
+      --bg-btn: #252525;
+      --bg-btn-hover: #303030;
+      --border-dim: #333333;
+      --border-light: #4a4a4a;
+      --text-main: #d4d4d4;
+      --text-muted: #888888;
+      --accent-amber: #d99b38;
+      --accent-green: #6fbf73;
+      --accent-red: #e06c6c;
+      --accent-blue: #61afef;
+    }
+    body {
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 13px;
+      user-select: none;
+    }
+    .kg-mono {
+      font-family: 'IBM Plex Mono', monospace;
+    }
+    .kg-panel {
+      background-color: var(--bg-panel);
+      border: 1px solid var(--border-dim);
+    }
+    .kg-btn {
+      background-color: var(--bg-btn);
+      border: 1px solid var(--border-dim);
+      color: var(--text-main);
+      padding: 6px 10px;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 0.08s, border-color 0.08s;
+      font-size: 12.5px;
+    }
+    .kg-btn:hover:not(:disabled):not(.kg-btn-disabled) {
+      background-color: var(--bg-btn-hover);
+      border-color: var(--border-light);
+    }
+    .kg-btn:active:not(:disabled):not(.kg-btn-disabled) {
+      background-color: #3a3a3a;
+    }
+    .kg-btn-disabled, .kg-btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+    .kg-tab {
+      padding: 6px 12px;
+      border-bottom: 2px solid transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 12.5px;
+    }
+    .kg-tab:hover {
+      color: var(--text-main);
+    }
+    .kg-tab-active {
+      color: #ffffff;
+      border-bottom-color: var(--accent-amber);
+      font-weight: 500;
+    }
+    .kg-link {
+      color: var(--text-muted);
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .kg-link:hover {
+      color: var(--text-main);
+    }
+    .kg-link-active {
+      color: var(--accent-amber);
+      font-weight: 600;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #161616; }
+    ::-webkit-scrollbar-thumb { background: #383838; }
+    ::-webkit-scrollbar-thumb:hover { background: #4e4e4e; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Status Bar (Kittens Game Minimal Header) -->
+  <header class="border-b border-[#333333] bg-[#141414] px-4 py-1.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+    <div class="flex items-center gap-3">
+      <span class="font-semibold tracking-wide text-[#e5e5e5]">FACTORY PROTOCOL</span>
+      <span class="text-[#666666] kg-mono">v3.1 // 60 TPS</span>
+      <span id="top-power" class="hidden kg-mono text-[#888888]">Power: <span id="top-power-val" class="text-[#d4d4d4]">0 / 0 kW</span></span>
+      <span id="top-coal-burn" class="hidden kg-mono text-[#888888]">Coal burn: <span id="top-coal-val" class="text-[#d4d4d4]">0.00/s</span></span>
+      <span id="top-evo" class="hidden kg-mono text-[#888888]">Evo: <span id="top-evo-val" class="text-[#d99b38]">0.0%</span></span>
+      <span id="top-damaged" class="hidden kg-mono text-[#e06c6c]">
+        [BELTS DAMAGED -50% — <a onmousedown="game.repairFactory()" class="underline cursor-pointer hover:text-white">Repair 15 Iron</a>]
+      </span>
+    </div>
+
+    <div class="flex items-center gap-3 kg-mono">
+      <div class="flex items-center gap-1.5">
+        <span class="text-[#777777]">Speed:</span>
+        <a id="spd-0" onmousedown="game.setSpeed(0)" class="kg-link">pause</a>
+        <a id="spd-1" onmousedown="game.setSpeed(1)" class="kg-link kg-link-active">1x</a>
+        <a id="spd-2" onmousedown="game.setSpeed(2)" class="kg-link">2x</a>
+        <a id="spd-5" onmousedown="game.setSpeed(5)" class="kg-link">5x</a>
+        <a id="spd-10" onmousedown="game.setSpeed(10)" class="kg-link">10x</a>
+      </div>
+      <span class="text-[#444444]">|</span>
+      <a onmousedown="game.saveGame(true)" class="kg-link">save</a>
+      <a onmousedown="game.openExportModal()" class="kg-link">export</a>
+      <a onmousedown="game.confirmReset()" class="kg-link text-[#e06c6c]">wipe</a>
+    </div>
+  </header>
+
+  <!-- Main 3-Column Kittens Game Layout -->
+  <div class="flex-1 max-w-[1380px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-3 p-3">
+
+    <!-- LEFT COLUMN: Resource Ledger (3 cols) -->
+    <aside class="lg:col-span-3 kg-panel p-2.5 flex flex-col justify-between h-fit lg:min-h-[calc(100vh-56px)]">
+      <div>
+        <div class="flex items-center justify-between border-b border-[#333333] pb-1.5 mb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-[#999999]">Resources</span>
+          <span id="bus-indicator" class="hidden text-[11px] kg-mono text-[#888888]">Bus: 15/s</span>
+        </div>
+
+        <div id="resource-ledger" class="space-y-0.5 kg-mono text-xs">
+          <!-- Populated dynamically -->
+        </div>
+
+        <!-- Ore Patch Reserves (Revealed once drills/patches are discovered) -->
+        <div id="patch-section" class="hidden mt-4 pt-2 border-t border-[#333333]">
+          <div class="text-xs font-semibold uppercase tracking-wider text-[#999999] mb-1.5">Ore Deposits</div>
+          <div id="patch-ledger" class="space-y-0.5 kg-mono text-[11px] text-[#aaaaaa]"></div>
+        </div>
+      </div>
+
+      <div class="mt-4 pt-2 border-t border-[#333333] text-[11px] text-[#666666] kg-mono flex justify-between">
+        <span id="save-status">Ready</span>
+        <span id="spm-status" class="hidden text-[#61afef]">0.0 SPM</span>
+      </div>
+    </aside>
+
+    <!-- CENTER COLUMN: Tabs & Action Grids (6 cols) -->
+    <main class="lg:col-span-6 kg-panel flex flex-col">
+      <!-- Navigation Tabs -->
+      <nav class="flex border-b border-[#333333] bg-[#1a1a1a] px-2 overflow-x-auto">
+        <div id="tab-factory" onmousedown="game.switchTab('factory')" class="kg-tab kg-tab-active">Factory</div>
+        <div id="tab-handcraft" onmousedown="game.switchTab('handcraft')" class="kg-tab hidden">Handcraft</div>
+        <div id="tab-science" onmousedown="game.switchTab('science')" class="kg-tab hidden">Science</div>
+        <div id="tab-logistics" onmousedown="game.switchTab('logistics')" class="kg-tab hidden">Logistics</div>
+        <div id="tab-defense" onmousedown="game.switchTab('defense')" class="kg-tab hidden">Defense</div>
+      </nav>
+
+      <!-- TAB 1: FACTORY -->
+      <section id="view-factory" class="p-3 space-y-4">
+        <!-- Manual Actions -->
+        <div>
+          <div id="manual-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <!-- Populated progressively -->
+          </div>
+        </div>
+
+        <!-- Smart Auto-Craft Toggle & Bulk Buy Selector -->
+        <div id="factory-controls-bar" class="hidden flex flex-wrap items-center justify-between gap-2 border-t border-[#333333] pt-2.5 text-xs">
+          <label class="flex items-center gap-1.5 text-[#aaaaaa] cursor-pointer">
+            <input type="checkbox" id="chk-smart-craft" onchange="game.toggleSmartCraft(this.checked)" class="accent-[#d99b38]" />
+            <span>Auto-queue missing gears/cables on build</span>
+          </label>
+          <div id="qty-bar" class="hidden flex items-center gap-2 kg-mono text-[11px]">
+            <span class="text-[#777777]">Buy:</span>
+            <a id="qty-1" onmousedown="game.setBuyMult(1)" class="kg-link kg-link-active">1x</a>
+            <a id="qty-5" onmousedown="game.setBuyMult(5)" class="kg-link">5x</a>
+            <a id="qty-10" onmousedown="game.setBuyMult(10)" class="kg-link">10x</a>
+            <a id="qty-max" onmousedown="game.setBuyMult('max')" class="kg-link">max</a>
+          </div>
+        </div>
+
+        <!-- Structures & Automation -->
+        <div id="buildings-divider" class="hidden">
+          <div id="buildings-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <!-- Populated progressively -->
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: HANDCRAFT -->
+      <section id="view-handcraft" class="hidden p-3 space-y-3">
+        <div class="text-xs text-[#999999]">
+          Assemble intermediate components by hand. Queued crafts run sequentially using your Engineer's crafting speed.
+        </div>
+        <div id="pocket-craft-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+      </section>
+
+      <!-- TAB 3: SCIENCE -->
+      <section id="view-science" class="hidden p-3 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#333333] pb-2 text-xs">
+          <div>
+            <span class="text-[#888888]">Active Research:</span>
+            <span id="active-tech-name" class="font-medium text-[#e5e5e5]">None</span>
+          </div>
+          <div class="kg-mono text-[#61afef]" id="active-tech-progress">0%</div>
+        </div>
+
+        <div id="research-queue-bar" class="hidden text-xs bg-[#181818] border border-[#333333] p-2">
+          <div class="text-[#888888] mb-1">Queued Technologies:</div>
+          <div id="research-queue-list" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <div>
+          <div class="text-xs font-semibold uppercase tracking-wider text-[#999999] mb-2">Technologies</div>
+          <div id="tech-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+        </div>
+
+        <div id="infinite-tech-section" class="hidden pt-2 border-t border-[#333333]">
+          <div class="text-xs font-semibold uppercase tracking-wider text-[#999999] mb-2">Infinite Research</div>
+          <div id="infinite-tech-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: LOGISTICS -->
+      <section id="view-logistics" class="hidden p-3 space-y-4">
+        <div class="kg-panel bg-[#181818] p-2.5 space-y-2 text-xs">
+          <div class="flex justify-between">
+            <span class="text-[#888888]">Main Bus Throughput:</span>
+            <span id="log-belt-tier" class="kg-mono text-[#e5e5e5]">1x Transport Belt (15/s)</span>
+          </div>
+          <div id="belt-upgrade-area"></div>
+        </div>
+
+        <div class="kg-panel bg-[#181818] p-2.5 space-y-2 text-xs">
+          <div class="flex justify-between">
+            <span class="text-[#888888]">Radar Sector Scan:</span>
+            <span id="radar-scan-text" class="kg-mono text-[#d99b38]">0.0 / 25 (R=0)</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[#888888]">Active Radars:</span>
+            <span id="radar-rate-text" class="kg-mono text-[#d4d4d4]">0 Radars (0.0 scan/s)</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[#888888]">Rail Haulage:</span>
+            <span id="train-rate-text" class="kg-mono text-[#d4d4d4]">0 Trains (+0% ore haul)</span>
+          </div>
+        </div>
+
+        <div id="logistics-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+      </section>
+
+      <!-- TAB 5: DEFENSE -->
+      <section id="view-defense" class="hidden p-3 space-y-4">
+        <div class="kg-panel bg-[#181818] p-2.5 space-y-1.5 text-xs">
+          <div class="flex justify-between">
+            <span class="text-[#888888]">Evolution Factor:</span>
+            <span id="def-evo-val" class="kg-mono text-[#d99b38]">0.000% (Small Biters)</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[#888888]">Pollution / Next Attack:</span>
+            <span id="def-wave-val" class="kg-mono text-[#d4d4d4]">0.0/m · Wave 0%</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-[#888888]">Perimeter Firepower:</span>
+            <span id="def-turret-val" class="kg-mono text-[#6fbf73]">0 Gun Turrets</span>
+          </div>
+          <div id="btn-repair" class="hidden pt-1.5">
+            <button onmousedown="game.repairFactory()" class="kg-btn w-full text-center text-[#e06c6c] border-[#e06c6c]">
+              Repair Damaged Belts (15 Iron Plates)
+            </button>
+          </div>
+        </div>
+
+        <div id="defense-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+      </section>
+    </main>
+
+    <!-- RIGHT COLUMN: Dedicated Queue Box & Event Log (3 cols) -->
+    <aside class="lg:col-span-3 kg-panel p-2.5 flex flex-col justify-between h-fit lg:min-h-[calc(100vh-56px)]">
+      <div class="space-y-3">
+        <!-- Fixed Dedicated Queue Area (Zero Layout Shift!) -->
+        <div class="border-b border-[#333333] pb-2">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-semibold uppercase tracking-wider text-[#999999]">Engineer Queue</span>
+            <a id="btn-clear-queue" onmousedown="game.clearHandcraftQueue()" class="hidden kg-link text-[11px] text-[#e06c6c]">cancel</a>
+          </div>
+          <div id="queue-box" class="bg-[#161616] border border-[#2c2c2c] p-2 min-h-[54px] flex flex-col justify-center text-xs kg-mono">
+            <span class="text-[#555555] text-[11px]">Idle — ready to craft</span>
+          </div>
+        </div>
+
+        <!-- Event Log -->
+        <div>
+          <div class="flex items-center justify-between border-b border-[#333333] pb-1.5 mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-[#999999]">Log</span>
+            <a onmousedown="game.clearLog()" class="kg-link text-[11px]">clear</a>
+          </div>
+          <div id="event-log" class="space-y-1.5 text-xs text-[#b5b5b5] max-h-[520px] overflow-y-auto pr-1">
+            <!-- Narrative events -->
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-4 pt-2 border-t border-[#333333] text-[11px] text-[#666666]">
+        Hover any button for exact Factorio recipes & rates.
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- Floating Kittens-Style Hover Tooltip -->
+  <div id="kg-tooltip" class="fixed pointer-events-none z-50 hidden bg-[#141414] border border-[#555555] p-2.5 shadow-xl max-w-xs text-xs">
+    <div id="tt-title" class="font-semibold text-[#ffffff] mb-0.5"></div>
+    <div id="tt-desc" class="text-[#aaaaaa] text-[11.5px] mb-1.5 leading-snug"></div>
+    <div id="tt-costs" class="space-y-0.5 kg-mono text-[11px] border-t border-[#2e2e2e] pt-1.5"></div>
+  </div>
+
+  <!-- Modal for Export / Reset / Offline Summary -->
+  <div id="modal-backdrop" class="fixed inset-0 bg-black/75 hidden items-center justify-center z-50 p-4">
+    <div class="kg-panel max-w-md w-full p-4 space-y-3">
+      <div class="flex justify-between items-center border-b border-[#333333] pb-2">
+        <span id="modal-title" class="font-semibold text-[#ffffff]">Notice</span>
+        <a onmousedown="game.closeModal()" class="kg-link text-xs">close</a>
+      </div>
+      <div id="modal-body" class="text-xs text-[#cccccc] space-y-2"></div>
+      <div id="modal-footer" class="flex justify-end gap-2 pt-2 border-t border-[#333333]"></div>
+    </div>
+  </div>
+
+  <script>
+    const TPS = 60;
+    const SPEED_SCALE = 1000;
+    const SAVE_KEY = 'factory_protocol_kg_v31';
+
+    const FUEL_KJ = {
+      coal: 4000,
+      solidFuel: 12000,
+      uraniumFuelCell: 1210000
+    };
+
+    const RESOURCE_DEFS = {
+      ironOre:       { name: 'Iron Ore',        cat: 'raw' },
+      copperOre:     { name: 'Copper Ore',      cat: 'raw' },
+      coal:          { name: 'Coal',            cat: 'raw' },
+      stone:         { name: 'Stone',           cat: 'raw' },
+      crudeOil:      { name: 'Crude Oil',       cat: 'raw' },
+      uraniumOre:    { name: 'Uranium Ore',     cat: 'raw' },
+      ironPlate:     { name: 'Iron Plate',      cat: 'plate' },
+      copperPlate:   { name: 'Copper Plate',    cat: 'plate' },
+      stoneBrick:    { name: 'Stone Brick',     cat: 'plate' },
+      steelPlate:    { name: 'Steel Plate',     cat: 'plate' },
+      ironGear:      { name: 'Iron Gear',       cat: 'inter' },
+      copperCable:   { name: 'Copper Cable',    cat: 'inter' },
+      pipe:          { name: 'Pipe',            cat: 'inter' },
+      greenCircuit:  { name: 'Green Circuit',   cat: 'inter' },
+      plasticBar:    { name: 'Plastic Bar',     cat: 'inter' },
+      sulfur:        { name: 'Sulfur',          cat: 'inter' },
+      redCircuit:    { name: 'Red Circuit',     cat: 'inter' },
+      engineUnit:    { name: 'Engine Unit',     cat: 'inter' },
+      blueCircuit:   { name: 'Blue Circuit',    cat: 'inter' },
+      lds:           { name: 'Low Density Str.',cat: 'inter' },
+      firearmMag:    { name: 'Firearm Mag',     cat: 'mil' },
+      redScience:    { name: 'Red Science',     cat: 'sci' },
+      greenScience:  { name: 'Green Science',   cat: 'sci' },
+      blueScience:   { name: 'Blue Science',    cat: 'sci' },
+      purpleScience: { name: 'Purple Science',  cat: 'sci' },
+      yellowScience: { name: 'Yellow Science',  cat: 'sci' }
+    };
+
+    const RECIPES = {
+      ironPlate:     { ticks: 192, in: { ironOre: 1 }, out: { ironPlate: 1 } },
+      copperPlate:   { ticks: 192, in: { copperOre: 1 }, out: { copperPlate: 1 } },
+      stoneBrick:    { ticks: 192, in: { stone: 2 }, out: { stoneBrick: 1 } },
+      steelPlate:    { ticks: 960, in: { ironPlate: 5 }, out: { steelPlate: 1 } },
+      ironGear:      { ticks: 30,  in: { ironPlate: 2 }, out: { ironGear: 1 } },
+      copperCable:   { ticks: 30,  in: { copperPlate: 1 }, out: { copperCable: 2 } },
+      pipe:          { ticks: 30,  in: { ironPlate: 1 }, out: { pipe: 1 } },
+      greenCircuit:  { ticks: 30,  in: { ironPlate: 1, copperCable: 3 }, out: { greenCircuit: 1 } },
+      plasticBar:    { ticks: 60,  in: { coal: 1, crudeOil: 20 }, out: { plasticBar: 2 } },
+      sulfur:        { ticks: 60,  in: { crudeOil: 30 }, out: { sulfur: 2 } },
+      redCircuit:    { ticks: 360, in: { greenCircuit: 2, plasticBar: 2, copperCable: 4 }, out: { redCircuit: 1 } },
+      engineUnit:    { ticks: 600, in: { steelPlate: 1, ironGear: 1, pipe: 2 }, out: { engineUnit: 1 } },
+      blueCircuit:   { ticks: 600, in: { greenCircuit: 20, redCircuit: 2 }, out: { blueCircuit: 1 } },
+      lds:           { ticks: 900, in: { copperPlate: 20, steelPlate: 2, plasticBar: 5 }, out: { lds: 1 } },
+      firearmMag:    { ticks: 60,  in: { ironPlate: 4 }, out: { firearmMag: 1 } },
+      redScience:    { ticks: 300, in: { copperPlate: 1, ironGear: 1 }, out: { redScience: 1 } },
+      greenScience:  { ticks: 360, in: { ironGear: 1, greenCircuit: 1, ironPlate: 2 }, out: { greenScience: 1 } },
+      blueScience:   { ticks: 1440,in: { redCircuit: 2, engineUnit: 3, sulfur: 1 }, out: { blueScience: 2 } },
+      purpleScience: { ticks: 1260,in: { steelPlate: 15, stoneBrick: 15, redCircuit: 5 }, out: { purpleScience: 3 } },
+      yellowScience: { ticks: 1260,in: { blueCircuit: 2, lds: 3 }, out: { yellowScience: 3 } }
+    };
+
+    const BELT_TIERS = [
+      { name: 'Transport Belt', throughput: 15, cost: {} },
+      { name: 'Fast Transport Belt', throughput: 30, cost: { ironPlate: 150, ironGear: 100 }, reqTech: 'logistics2' },
+      { name: 'Express Transport Belt', throughput: 45, cost: { ironGear: 300, greenCircuit: 100 }, reqTech: 'logistics3' }
+    ];
+
+    const BUILDING_DEFS = {
+      burnerIronDrill: {
+        name: 'Burner Drill (Iron)',
+        tab: 'factory',
+        desc: 'Mines 0.25 Iron Ore/s. Consumes 150 kW coal.',
+        cost: { ironPlate: 3, ironGear: 3, stone: 5 },
+        unlockFn: (st) => (st.resources.ironPlate || 0) >= 2 || (st.buildings.burnerIronDrill || 0) > 0,
+        role: 'drill', ore: 'ironOre', ratePerSec: 0.25, fuelKW: 150, pollutionPerMin: 12
+      },
+      burnerCoalDrill: {
+        name: 'Burner Drill (Coal)',
+        tab: 'factory',
+        desc: 'Mines 0.25 Coal/s. Self-fuels from coal reserves (150 kW).',
+        cost: { ironPlate: 3, ironGear: 3, stone: 5 },
+        unlockFn: (st) => (st.buildings.burnerIronDrill || 0) >= 1 || (st.buildings.burnerCoalDrill || 0) > 0,
+        role: 'drill', ore: 'coal', ratePerSec: 0.25, fuelKW: 150, pollutionPerMin: 12
+      },
+      stoneFurnaceIron: {
+        name: 'Stone Furnace (Iron)',
+        tab: 'factory',
+        desc: 'Smelts 1 Iron Ore -> 1 Iron Plate in 3.2s (0.31/s). Consumes 90 kW coal.',
+        cost: { stone: 5 },
+        unlockFn: (st) => (st.buildings.burnerIronDrill || 0) >= 1 || (st.buildings.stoneFurnaceIron || 0) > 0,
+        role: 'smelter', recipe: 'ironPlate', speedMilli: 1000, fuelKW: 90, pollutionPerMin: 2
+      },
+      burnerCopperDrill: {
+        name: 'Burner Drill (Copper)',
+        tab: 'factory',
+        desc: 'Mines 0.25 Copper Ore/s. Consumes 150 kW coal.',
+        cost: { ironPlate: 3, ironGear: 3, stone: 5 },
+        unlockFn: (st) => (st.buildings.stoneFurnaceIron || 0) >= 1 || (st.buildings.burnerCopperDrill || 0) > 0,
+        role: 'drill', ore: 'copperOre', ratePerSec: 0.25, fuelKW: 150, pollutionPerMin: 12
+      },
+      burnerStoneDrill: {
+        name: 'Burner Drill (Stone)',
+        tab: 'factory',
+        desc: 'Mines 0.25 Stone/s. Consumes 150 kW coal.',
+        cost: { ironPlate: 3, ironGear: 3, stone: 5 },
+        unlockFn: (st) => (st.buildings.stoneFurnaceIron || 0) >= 1 || (st.buildings.burnerStoneDrill || 0) > 0,
+        role: 'drill', ore: 'stone', ratePerSec: 0.25, fuelKW: 150, pollutionPerMin: 12
+      },
+      stoneFurnaceCopper: {
+        name: 'Stone Furnace (Copper)',
+        tab: 'factory',
+        desc: 'Smelts 1 Copper Ore -> 1 Copper Plate in 3.2s (0.31/s). Consumes 90 kW coal.',
+        cost: { stone: 5 },
+        unlockFn: (st) => (st.buildings.burnerCopperDrill || 0) >= 1 || (st.buildings.stoneFurnaceCopper || 0) > 0,
+        role: 'smelter', recipe: 'copperPlate', speedMilli: 1000, fuelKW: 90, pollutionPerMin: 2
+      },
+      stoneFurnaceBrick: {
+        name: 'Stone Furnace (Brick)',
+        tab: 'factory',
+        desc: 'Smelts 2 Stone -> 1 Stone Brick in 3.2s. Consumes 90 kW coal.',
+        cost: { stone: 5 },
+        unlockFn: (st) => !!st.tech.steelProcessing || (st.buildings.stoneFurnaceBrick || 0) > 0,
+        role: 'smelter', recipe: 'stoneBrick', speedMilli: 1000, fuelKW: 90, pollutionPerMin: 2
+      },
+      stoneFurnaceSteel: {
+        name: 'Stone Furnace (Steel)',
+        tab: 'factory',
+        desc: 'Smelts 5 Iron Plates -> 1 Steel Plate in 16s. Consumes 90 kW coal.',
+        cost: { stone: 5 },
+        reqTech: 'steelProcessing',
+        role: 'smelter', recipe: 'steelPlate', speedMilli: 1000, fuelKW: 90, pollutionPerMin: 2
+      },
+      steamPowerUnit: {
+        name: 'Boiler + 2 Steam Engines',
+        tab: 'factory',
+        desc: 'Generates up to 1,800 kW (1.8 MW) using 0.45 Coal/s at full load.',
+        cost: { stone: 5, ironGear: 16, pipe: 14, ironPlate: 20 },
+        unlockFn: (st) => ((st.buildings.stoneFurnaceIron || 0) >= 2 && (st.buildings.stoneFurnaceCopper || 0) >= 1) || (st.buildings.steamPowerUnit || 0) > 0,
+        role: 'power', kwOut: 1800, pollutionPerMin: 30
+      },
+      lab: {
+        name: 'Lab',
+        tab: 'factory',
+        desc: 'Consumes Science Packs to advance research. Draws 60 kW.',
+        cost: { ironGear: 10, greenCircuit: 10, ironPlate: 4 },
+        unlockFn: (st) => (st.buildings.steamPowerUnit || 0) >= 1 || (st.buildings.lab || 0) > 0,
+        role: 'lab', kwDraw: 60
+      },
+      assemblerGear: {
+        name: 'Assembler (Iron Gear)',
+        tab: 'factory',
+        desc: 'Automates 2 Iron Plates -> 1 Iron Gear (0.5 speed). Draws 75 kW.',
+        cost: { ironPlate: 9, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'automation',
+        role: 'crafter', recipe: 'ironGear', speedMilli: 500, kwDraw: 75, pollutionPerMin: 4
+      },
+      assemblerCable: {
+        name: 'Assembler (Copper Cable)',
+        tab: 'factory',
+        desc: 'Automates 1 Copper Plate -> 2 Copper Cables (0.5 speed). Draws 75 kW.',
+        cost: { ironPlate: 9, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'electronics',
+        role: 'crafter', recipe: 'copperCable', speedMilli: 500, kwDraw: 75, pollutionPerMin: 4
+      },
+      assemblerCircuit: {
+        name: 'Assembler (Green Circuit)',
+        tab: 'factory',
+        desc: 'Automates 1 Iron + 3 Cable -> 1 Green Circuit (0.5 speed). Draws 75 kW.',
+        cost: { ironPlate: 9, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'electronics',
+        role: 'crafter', recipe: 'greenCircuit', speedMilli: 500, kwDraw: 75, pollutionPerMin: 4
+      },
+      assemblerRedSci: {
+        name: 'Assembler (Red Science)',
+        tab: 'factory',
+        desc: 'Automates 1 Copper + 1 Gear -> 1 Red Science (0.5 speed). Draws 75 kW.',
+        cost: { ironPlate: 9, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'automation',
+        role: 'crafter', recipe: 'redScience', speedMilli: 500, kwDraw: 75, pollutionPerMin: 4
+      },
+      assemblerGreenSci: {
+        name: 'Assembler (Green Science)',
+        tab: 'factory',
+        desc: 'Automates Green Science Packs (0.5 speed). Draws 75 kW.',
+        cost: { ironPlate: 9, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'logisticScience',
+        role: 'crafter', recipe: 'greenScience', speedMilli: 500, kwDraw: 75, pollutionPerMin: 4
+      },
+      electricIronDrill: {
+        name: 'Electric Drill (Iron)',
+        tab: 'factory',
+        desc: 'Mines 0.50 Iron Ore/s (2x Burner). Draws 90 kW.',
+        cost: { ironPlate: 10, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'electronics',
+        role: 'edrill', ore: 'ironOre', ratePerSec: 0.50, kwDraw: 90, pollutionPerMin: 10
+      },
+      electricCopperDrill: {
+        name: 'Electric Drill (Copper)',
+        tab: 'factory',
+        desc: 'Mines 0.50 Copper Ore/s (2x Burner). Draws 90 kW.',
+        cost: { ironPlate: 10, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'electronics',
+        role: 'edrill', ore: 'copperOre', ratePerSec: 0.50, kwDraw: 90, pollutionPerMin: 10
+      },
+      electricCoalDrill: {
+        name: 'Electric Drill (Coal)',
+        tab: 'factory',
+        desc: 'Mines 0.50 Coal/s without burning coal. Draws 90 kW.',
+        cost: { ironPlate: 10, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'electronics',
+        role: 'edrill', ore: 'coal', ratePerSec: 0.50, kwDraw: 90, pollutionPerMin: 10
+      },
+      electricStoneDrill: {
+        name: 'Electric Drill (Stone)',
+        tab: 'factory',
+        desc: 'Mines 0.50 Stone/s (2x Burner). Draws 90 kW.',
+        cost: { ironPlate: 10, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'electronics',
+        role: 'edrill', ore: 'stone', ratePerSec: 0.50, kwDraw: 90, pollutionPerMin: 10
+      },
+      pumpjack: {
+        name: 'Pumpjack',
+        tab: 'factory',
+        desc: 'Extracts 10 Crude Oil/s. Draws 90 kW.',
+        cost: { steelPlate: 5, ironGear: 10, greenCircuit: 5, pipe: 10 },
+        reqTech: 'oilProcessing',
+        role: 'oil', ratePerSec: 10, kwDraw: 90, pollutionPerMin: 10
+      },
+      chemPlastic: {
+        name: 'Chemical Plant (Plastic)',
+        tab: 'factory',
+        desc: 'Processes Coal + Crude Oil -> Plastic Bars. Draws 210 kW.',
+        cost: { steelPlate: 5, ironGear: 5, greenCircuit: 5, pipe: 5 },
+        reqTech: 'plastics',
+        role: 'crafter', recipe: 'plasticBar', speedMilli: 1000, kwDraw: 210, pollutionPerMin: 4
+      },
+      chemSulfur: {
+        name: 'Chemical Plant (Sulfur)',
+        tab: 'factory',
+        desc: 'Processes Crude Oil -> Sulfur. Draws 210 kW.',
+        cost: { steelPlate: 5, ironGear: 5, greenCircuit: 5, pipe: 5 },
+        reqTech: 'sulfurProcessing',
+        role: 'crafter', recipe: 'sulfur', speedMilli: 1000, kwDraw: 210, pollutionPerMin: 4
+      },
+      assemblerRedCircuit: {
+        name: 'Assembler 2 (Red Circuit)',
+        tab: 'factory',
+        desc: 'Crafts Red Circuits (0.75 speed). Draws 150 kW.',
+        cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'advancedElectronics',
+        role: 'crafter', recipe: 'redCircuit', speedMilli: 750, kwDraw: 150, pollutionPerMin: 3
+      },
+      assemblerEngine: {
+        name: 'Assembler 2 (Engine Unit)',
+        tab: 'factory',
+        desc: 'Crafts Engine Units (0.75 speed). Draws 150 kW.',
+        cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'engine',
+        role: 'crafter', recipe: 'engineUnit', speedMilli: 750, kwDraw: 150, pollutionPerMin: 3
+      },
+      assemblerBlueSci: {
+        name: 'Assembler 2 (Blue Science)',
+        tab: 'factory',
+        desc: 'Crafts Chemical Science Packs (0.75 speed). Draws 150 kW.',
+        cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'chemicalScience',
+        role: 'crafter', recipe: 'blueScience', speedMilli: 750, kwDraw: 150, pollutionPerMin: 3
+      },
+      assemblerBlueCircuit: {
+        name: 'Assembler 2 (Blue Circuit)',
+        tab: 'factory',
+        desc: 'Crafts Processing Units (0.75 speed). Draws 150 kW.',
+        cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'advancedElectronics2',
+        role: 'crafter', recipe: 'blueCircuit', speedMilli: 750, kwDraw: 150, pollutionPerMin: 3
+      },
+      assemblerLDS: {
+        name: 'Assembler 2 (Low Density Str.)',
+        tab: 'factory',
+        desc: 'Crafts Low Density Structures (0.75 speed). Draws 150 kW.',
+        cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'lowDensityStructure',
+        role: 'crafter', recipe: 'lds', speedMilli: 750, kwDraw: 150, pollutionPerMin: 3
+      },
+      assemblerPurpleSci: {
+        name: 'Assembler 2 (Purple Science)',
+        tab: 'factory',
+        desc: 'Crafts Production Science Packs (0.75 speed). Draws 150 kW.',
+        cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'productionScience',
+        role: 'crafter', recipe: 'purpleScience', speedMilli: 750, kwDraw: 150, pollutionPerMin: 3
+      },
+      assemblerYellowSci: {
+        name: 'Assembler 2 (Yellow Science)',
+        tab: 'factory',
+        desc: 'Crafts Utility Science Packs (0.75 speed). Draws 150 kW.',
+        cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'utilityScience',
+        role: 'crafter', recipe: 'yellowScience', speedMilli: 750, kwDraw: 150, pollutionPerMin: 3
+      },
+      solarPanel: {
+        name: 'Solar Panel',
+        tab: 'factory',
+        desc: 'Clean 60 kW daytime power with zero coal burn or pollution.',
+        cost: { steelPlate: 5, greenCircuit: 15, copperPlate: 5 },
+        reqTech: 'solarEnergy',
+        role: 'solar', kwOut: 60
+      },
+      radar: {
+        name: 'Radar',
+        tab: 'logistics',
+        desc: 'Scans new map sectors to discover richer ore deposits. Draws 300 kW.',
+        cost: { ironPlate: 10, ironGear: 5, greenCircuit: 5 },
+        reqTech: 'electronics',
+        role: 'radar', kwDraw: 300
+      },
+      cargoTrain: {
+        name: 'Cargo Train',
+        tab: 'logistics',
+        desc: 'Hauls distant ore patches (+25% ore delivery speed per train).',
+        cost: { steelPlate: 20, engineUnit: 10, greenCircuit: 10 },
+        reqTech: 'railway',
+        role: 'train'
+      },
+      assemblerAmmo: {
+        name: 'Assembler (Firearm Mag)',
+        tab: 'defense',
+        desc: 'Automates 4 Iron Plates -> 1 Firearm Magazine. Draws 75 kW.',
+        cost: { ironPlate: 9, ironGear: 5, greenCircuit: 3 },
+        reqTech: 'military',
+        role: 'crafter', recipe: 'firearmMag', speedMilli: 500, kwDraw: 75, pollutionPerMin: 4
+      },
+      gunTurret: {
+        name: 'Gun Turret',
+        tab: 'defense',
+        desc: 'Defends perimeter against Biter waves using Firearm Magazines.',
+        cost: { ironPlate: 20, copperPlate: 10, ironGear: 10 },
+        unlockFn: (st) => !!st.tech.military || (st.buildings.gunTurret || 0) > 0,
+        role: 'turret'
+      },
+      laserTurret: {
+        name: 'Laser Turret',
+        tab: 'defense',
+        desc: 'High-energy defense turret. Draws 24 kW passive + burst power.',
+        cost: { steelPlate: 20, greenCircuit: 20 },
+        reqTech: 'laserTurrets',
+        role: 'laser', kwDraw: 24
+      }
+    };
+
+    const TECH_DEFS = {
+      automation: {
+        name: 'Automation',
+        desc: 'Unlocks Assembling Machines for Iron Gears and Red Science.',
+        packs: { redScience: 10 }, timeSec: 10
+      },
+      logistics: {
+        name: 'Logistics',
+        desc: 'Unlocks Logistics insights and main bus expansion.',
+        packs: { redScience: 20 }, timeSec: 15
+      },
+      military: {
+        name: 'Military',
+        desc: 'Unlocks Gun Turrets and automated Firearm Magazines.',
+        packs: { redScience: 10 }, timeSec: 15
+      },
+      electronics: {
+        name: 'Electronics',
+        desc: 'Unlocks Electric Mining Drills, Radars, and automated Circuits.',
+        packs: { redScience: 30 }, timeSec: 15
+      },
+      steelProcessing: {
+        name: 'Steel Processing',
+        desc: 'Unlocks smelting Iron Plates into Steel Plates.',
+        packs: { redScience: 50 }, timeSec: 20
+      },
+      logisticScience: {
+        name: 'Logistic Science Pack',
+        desc: 'Unlocks Green Science automation.',
+        packs: { redScience: 75 }, timeSec: 25
+      },
+      logistics2: {
+        name: 'Logistics 2',
+        desc: 'Unlocks Fast Transport Belts (30 items/s per lane).',
+        packs: { redScience: 150, greenScience: 150 }, timeSec: 30
+      },
+      engine: {
+        name: 'Engine',
+        desc: 'Unlocks Engine Units for trains and chemical science.',
+        packs: { redScience: 100, greenScience: 100 }, timeSec: 25
+      },
+      railway: {
+        name: 'Railway',
+        desc: 'Unlocks Cargo Trains to haul distant Radar-discovered ore.',
+        packs: { redScience: 150, greenScience: 150 }, timeSec: 30
+      },
+      solarEnergy: {
+        name: 'Solar Energy',
+        desc: 'Unlocks Solar Panels for clean 60 kW power.',
+        packs: { redScience: 200, greenScience: 200 }, timeSec: 30
+      },
+      oilProcessing: {
+        name: 'Oil Processing',
+        desc: 'Unlocks Pumpjacks to extract Crude Oil.',
+        packs: { redScience: 100, greenScience: 100 }, timeSec: 30
+      },
+      plastics: {
+        name: 'Plastics',
+        desc: 'Unlocks Plastic Bars from Coal and Crude Oil.',
+        packs: { redScience: 150, greenScience: 150 }, timeSec: 30
+      },
+      sulfurProcessing: {
+        name: 'Sulfur Processing',
+        desc: 'Unlocks Sulfur production from Crude Oil.',
+        packs: { redScience: 150, greenScience: 150 }, timeSec: 30
+      },
+      advancedElectronics: {
+        name: 'Advanced Electronics',
+        desc: 'Unlocks Assembler 2 and Red Circuits.',
+        packs: { redScience: 200, greenScience: 200 }, timeSec: 30
+      },
+      chemicalScience: {
+        name: 'Chemical Science Pack',
+        desc: 'Unlocks Blue Science automation and infinite research.',
+        packs: { redScience: 250, greenScience: 250 }, timeSec: 30
+      },
+      laserTurrets: {
+        name: 'Laser Turrets',
+        desc: 'Unlocks high-damage Laser Turrets.',
+        packs: { redScience: 200, greenScience: 200, blueScience: 100 }, timeSec: 30
+      },
+      logistics3: {
+        name: 'Logistics 3',
+        desc: 'Unlocks Express Transport Belts (45 items/s per lane).',
+        packs: { redScience: 300, greenScience: 300, blueScience: 200 }, timeSec: 30
+      },
+      advancedElectronics2: {
+        name: 'Advanced Electronics 2',
+        desc: 'Unlocks Blue Circuits (Processing Units).',
+        packs: { redScience: 300, greenScience: 300, blueScience: 200 }, timeSec: 30
+      },
+      lowDensityStructure: {
+        name: 'Low Density Structure',
+        desc: 'Unlocks Low Density Structures for advanced science.',
+        packs: { redScience: 300, greenScience: 300, blueScience: 200 }, timeSec: 30
+      },
+      productionScience: {
+        name: 'Production Science Pack',
+        desc: 'Unlocks Purple Science automation.',
+        packs: { redScience: 400, greenScience: 400, blueScience: 300 }, timeSec: 45
+      },
+      utilityScience: {
+        name: 'Utility Science Pack',
+        desc: 'Unlocks Yellow Science automation.',
+        packs: { redScience: 400, greenScience: 400, blueScience: 300 }, timeSec: 45
+      }
+    };
+
+    const INFINITE_TECH_DEFS = {
+      miningProd: {
+        name: 'Mining Productivity',
+        desc: '+10% free ore yield per level (stretches finite patches).',
+        baseCost: 500, growth: 1.6,
+        packs: ['redScience', 'greenScience', 'blueScience']
+      },
+      labSpeed: {
+        name: 'Lab Research Speed',
+        desc: '+20% laboratory research speed per level.',
+        baseCost: 500, growth: 1.6,
+        packs: ['redScience', 'greenScience', 'blueScience']
+      },
+      physDamage: {
+        name: 'Physical Projectile Damage',
+        desc: '+15% Gun Turret effectiveness per level.',
+        baseCost: 400, growth: 1.5,
+        packs: ['redScience', 'greenScience', 'blueScience']
+      },
+      workerSpeed: {
+        name: 'Worker Robot Speed',
+        desc: '+20% Engineer handcraft & build speed per level.',
+        baseCost: 400, growth: 1.5,
+        packs: ['redScience', 'greenScience', 'blueScience']
+      }
+    };
+
+    class FactoryGame {
+      constructor() {
+        this.state = this.getInitialState();
+        this.activeTab = 'factory';
+        this.simSpeed = 1;
+        this.buyMultiplier = 1;
+        this.lastFrameTime = performance.now();
+        this.tickAccumulator = 0;
+        this.uiSyncTimer = 0;
+
+        this.telemetry = {
+          rates: {},
+          kwProduced: 0,
+          kwDemand: 0,
+          powerSat: 1,
+          coalBurnPerSec: 0,
+          beltUsed: 0,
+          beltCap: 15,
+          pollutionPerMin: 0,
+          spm: 0
+        };
+
+        this.loadGame();
+        this.startLoop();
+      }
+
+      getInitialState() {
+        return {
+          resources: {},
+          discovered: {},
+          patches: {
+            ironOre: 12000,
+            copperOre: 10000,
+            coal: 12000,
+            stone: 8000
+          },
+          buildings: {},
+          crafterProgress: {},
+          boilerFuelKJ: 0,
+          burnerFuelKJ: 0,
+          beltTier: 0,
+          busLanes: 1,
+          sectorRadius: 0,
+          radarScanProgress: 0,
+          tech: {},
+          infiniteTech: {},
+          activeResearch: null,
+          researchProgressSec: 0,
+          researchQueue: [],
+          handcraftQueue: [],
+          handcraftProgress: 0,
+          smartCraftOnBuild: true,
+          evoH: 0,
+          evolution: 0,
+          waveProgress: 0,
+          damaged: false,
+          logs: [
+            { text: 'Escape pod crashed on Nauvis. Salvage nearby iron outcrops to begin.', type: 'info' }
+          ],
+          lastSaveTime: Date.now()
+        };
+      }
+
+      addLog(text, type = 'info') {
+        this.state.logs.unshift({ text, type });
+        if (this.state.logs.length > 45) this.state.logs.pop();
+        this.renderLogs();
+      }
+
+      clearLog() {
+        this.state.logs = [];
+        this.renderLogs();
+      }
+
+      renderLogs() {
+        const el = document.getElementById('event-log');
+        if (!el) return;
+        el.innerHTML = this.state.logs.map(l => {
+          const color = l.type === 'combat' ? 'text-[#e06c6c]' : l.type === 'tech' ? 'text-[#61afef]' : l.type === 'good' ? 'text-[#6fbf73]' : 'text-[#b5b5b5]';
+          return `<div class="${color} leading-snug border-b border-[#242424] pb-1">${l.text}</div>`;
+        }).join('');
+      }
+
+      discover(resKey) {
+        if (!this.state.discovered[resKey]) {
+          this.state.discovered[resKey] = true;
+          if (this.state.resources[resKey] === undefined) this.state.resources[resKey] = 0;
+        }
+      }
+
+      addRes(resKey, amt) {
+        if (amt <= 0) return;
+        this.discover(resKey);
+        this.state.resources[resKey] = (this.state.resources[resKey] || 0) + amt;
+      }
+
+      canAfford(costObj, mult = 1) {
+        for (const [k, v] of Object.entries(costObj)) {
+          if ((this.state.resources[k] || 0) < v * mult) return false;
+        }
+        return true;
+      }
+
+      spendCost(costObj, mult = 1) {
+        for (const [k, v] of Object.entries(costObj)) {
+          this.state.resources[k] = Math.max(0, (this.state.resources[k] || 0) - v * mult);
+        }
+      }
+
+      getMaxAffordable(costObj) {
+        let max = Infinity;
+        for (const [k, v] of Object.entries(costObj)) {
+          if (v <= 0) continue;
+          const have = this.state.resources[k] || 0;
+          max = Math.min(max, Math.floor(have / v));
+        }
+        return max === Infinity ? 1 : max;
+      }
+
+      canAffordOrSmartCraft(costObj, mult = 1) {
+        if (this.canAfford(costObj, mult)) return { ok: true, usedSmart: false, plan: [] };
+        if (!this.state.smartCraftOnBuild) return { ok: false, usedSmart: false, plan: [] };
+
+        const pool = { ...this.state.resources };
+        const plan = [];
+        const craftable = new Set(['ironGear', 'copperCable', 'pipe', 'greenCircuit']);
+
+        const resolveItem = (item, qty) => {
+          const have = pool[item] || 0;
+          if (have >= qty) {
+            pool[item] = have - qty;
+            return true;
+          }
+          const missing = qty - have;
+          pool[item] = 0;
+          if (!craftable.has(item)) return false;
+
+          const rec = RECIPES[item];
+          const outPerCraft = rec.out[item];
+          const craftsNeeded = Math.ceil(missing / outPerCraft);
+          for (const [inKey, inQty] of Object.entries(rec.in)) {
+            if (!resolveItem(inKey, inQty * craftsNeeded)) return false;
+          }
+          const leftover = craftsNeeded * outPerCraft - missing;
+          pool[item] = (pool[item] || 0) + leftover;
+          plan.push({ recipe: item, count: craftsNeeded });
+          return true;
+        };
+
+        for (const [k, v] of Object.entries(costObj)) {
+          if (!resolveItem(k, v * mult)) return { ok: false, usedSmart: false, plan: [] };
+        }
+        return { ok: true, usedSmart: true, plan };
+      }
+
+      getManualDefs() {
+        const st = this.state;
+        const ironOre = st.resources.ironOre || 0;
+        const copperOre = st.resources.copperOre || 0;
+        const coal = st.resources.coal || 0;
+        const stone = st.resources.stone || 0;
+        const ironPlate = st.resources.ironPlate || 0;
+        const copperPlate = st.resources.copperPlate || 0;
+        const ironGear = st.resources.ironGear || 0;
+
+        return [
+          {
+            id: 'mineIron',
+            label: 'Mine Iron Ore',
+            desc: 'Break surface iron-rich rocks by hand (+1 Iron Ore).',
+            costText: 'Free',
+            unlocked: true,
+            canDo: (st.patches.ironOre || 0) >= 1
+          },
+          {
+            id: 'mineCoal',
+            label: 'Mine Coal',
+            desc: 'Dig coal seams for furnace and boiler fuel (+1 Coal).',
+            costText: 'Free',
+            unlocked: ironOre >= 2 || !!st.discovered.coal,
+            canDo: (st.patches.coal || 0) >= 1
+          },
+          {
+            id: 'mineStone',
+            label: 'Mine Stone',
+            desc: 'Gather stone to build furnaces and drills (+1 Stone).',
+            costText: 'Free',
+            unlocked: coal >= 1 || !!st.discovered.stone,
+            canDo: (st.patches.stone || 0) >= 1
+          },
+          {
+            id: 'smeltIron',
+            label: 'Smelt Iron Plate',
+            desc: 'Hand-smelt 1 Iron Ore + 1 Coal into 1 Iron Plate.',
+            costText: '1 Iron Ore, 1 Coal',
+            unlocked: (ironOre >= 1 && coal >= 1) || !!st.discovered.ironPlate,
+            canDo: ironOre >= 1 && coal >= 1
+          },
+          {
+            id: 'mineCopper',
+            label: 'Mine Copper Ore',
+            desc: 'Excavate copper deposits for cables and science (+1 Copper Ore).',
+            costText: 'Free',
+            unlocked: ironPlate >= 2 || !!st.discovered.copperOre,
+            canDo: (st.patches.copperOre || 0) >= 1
+          },
+          {
+            id: 'smeltCopper',
+            label: 'Smelt Copper Plate',
+            desc: 'Hand-smelt 1 Copper Ore + 1 Coal into 1 Copper Plate.',
+            costText: '1 Copper Ore, 1 Coal',
+            unlocked: (copperOre >= 1 && coal >= 1) || !!st.discovered.copperPlate,
+            canDo: copperOre >= 1 && coal >= 1
+          },
+          {
+            id: 'craftGear',
+            label: 'Craft Iron Gear (0.5s)',
+            desc: 'Queues 1 Iron Gear Wheel in your Engineer Handcraft Queue.',
+            costText: '2 Iron Plates',
+            unlocked: ironPlate >= 2 || !!st.discovered.ironGear,
+            canDo: ironPlate >= 2
+          },
+          {
+            id: 'craftRedSci',
+            label: 'Craft Red Science (5.0s)',
+            desc: 'Queues 1 Automation Science Pack for your Labs.',
+            costText: '1 Copper Plate, 1 Iron Gear',
+            unlocked: (st.buildings.lab || 0) >= 1 || !!st.discovered.redScience,
+            canDo: copperPlate >= 1 && ironGear >= 1
+          }
+        ];
+      }
+
+      manualAction(id) {
+        const st = this.state;
+        if (id === 'mineIron' && st.patches.ironOre >= 1) {
+          st.patches.ironOre -= 1;
+          this.addRes('ironOre', 1);
+        } else if (id === 'mineCoal' && st.patches.coal >= 1) {
+          st.patches.coal -= 1;
+          this.addRes('coal', 1);
+        } else if (id === 'mineStone' && st.patches.stone >= 1) {
+          st.patches.stone -= 1;
+          this.addRes('stone', 1);
+        } else if (id === 'mineCopper' && st.patches.copperOre >= 1) {
+          st.patches.copperOre -= 1;
+          this.addRes('copperOre', 1);
+        } else if (id === 'smeltIron' && st.resources.ironOre >= 1 && st.resources.coal >= 1) {
+          st.resources.ironOre -= 1;
+          st.resources.coal -= 1;
+          this.addRes('ironPlate', 1);
+        } else if (id === 'smeltCopper' && st.resources.copperOre >= 1 && st.resources.coal >= 1) {
+          st.resources.copperOre -= 1;
+          st.resources.coal -= 1;
+          this.addRes('copperPlate', 1);
+        } else if (id === 'craftGear') {
+          this.enqueueHandcraft('ironGear', 1);
+        } else if (id === 'craftRedSci') {
+          this.enqueueHandcraft('redScience', 1);
+        }
+        this.updateUI();
+      }
+
+      getPocketDefs() {
+        return {
+          ironGear:     { label: 'Iron Gear Wheel', req: (st) => !!st.discovered.ironPlate },
+          copperCable:  { label: 'Copper Cable (x2)', req: (st) => !!st.discovered.copperPlate },
+          pipe:         { label: 'Iron Pipe', req: (st) => !!st.discovered.ironPlate },
+          greenCircuit: { label: 'Green Circuit', req: (st) => !!st.discovered.copperPlate },
+          firearmMag:   { label: 'Firearm Magazine', req: (st) => !!st.tech.military || (st.buildings.gunTurret || 0) > 0 },
+          redScience:   { label: 'Automation Science (Red)', req: (st) => (st.buildings.lab || 0) > 0 || !!st.discovered.redScience },
+          greenScience: { label: 'Logistic Science (Green)', req: (st) => !!st.tech.logisticScience || !!st.discovered.greenScience }
+        };
+      }
+
+      enqueueHandcraft(recipeKey, count = 1, buildAfter = null) {
+        const rec = RECIPES[recipeKey];
+        if (!rec) return false;
+        let crafted = 0;
+        for (let i = 0; i < count; i++) {
+          if (!this.canAfford(rec.in, 1)) break;
+          this.spendCost(rec.in, 1);
+          crafted++;
+        }
+        if (crafted === 0 && !buildAfter) return false;
+        if (crafted > 0) {
+          const last = this.state.handcraftQueue[this.state.handcraftQueue.length - 1];
+          if (last && last.recipe === recipeKey && !last.buildAfter && !buildAfter) {
+            last.count += crafted;
+          } else {
+            this.state.handcraftQueue.push({ recipe: recipeKey, count: crafted, buildAfter });
+          }
+        }
+        this.updateUI();
+        return true;
+      }
+
+      clearHandcraftQueue() {
+        const st = this.state;
+        for (const item of st.handcraftQueue) {
+          if (item.recipe && RECIPES[item.recipe]) {
+            for (const [k, v] of Object.entries(RECIPES[item.recipe].in)) {
+              this.addRes(k, v * item.count);
+            }
+          }
+          if (item.buildAfter) {
+            for (const [k, v] of Object.entries(item.buildAfter.refund)) {
+              this.addRes(k, v);
+            }
+          }
+        }
+        st.handcraftQueue = [];
+        st.handcraftProgress = 0;
+        this.addLog('Cancelled Engineer handcraft queue and refunded ingredients.', 'info');
+        this.updateUI();
+      }
+
+      buyBuilding(bKey) {
+        const def = BUILDING_DEFS[bKey];
+        if (!def) return;
+        const mult = this.buyMultiplier === 'max' ? Math.max(1, this.getMaxAffordable(def.cost)) : this.buyMultiplier;
+
+        if (this.canAfford(def.cost, mult)) {
+          this.spendCost(def.cost, mult);
+          this.state.buildings[bKey] = (this.state.buildings[bKey] || 0) + mult;
+          if (bKey === 'lab' && this.state.buildings[bKey] === 1) {
+            this.addLog('Lab constructed. Open the Science tab to start researching.', 'tech');
+          }
+          this.updateUI();
+          return;
+        }
+
+        const smart = this.canAffordOrSmartCraft(def.cost, mult);
+        if (!smart.ok) return;
+
+        // Deduct raw ingredients for smart-crafted items and queue them
+        for (const step of smart.plan) {
+          const rec = RECIPES[step.recipe];
+          this.spendCost(rec.in, step.count);
+          this.state.handcraftQueue.push({ recipe: step.recipe, count: step.count, buildAfter: null });
+        }
+
+        // Deduct whatever direct cost items we already had on hand
+        const refund = {};
+        for (const [k, v] of Object.entries(def.cost)) {
+          const need = v * mult;
+          const have = this.state.resources[k] || 0;
+          const takeDirect = Math.min(have, need);
+          if (takeDirect > 0) {
+            this.state.resources[k] -= takeDirect;
+            refund[k] = takeDirect;
+          }
+        }
+
+        this.state.handcraftQueue.push({
+          recipe: null,
+          count: 1,
+          buildAfter: { bKey, mult, refund }
+        });
+        this.updateUI();
+      }
+
+      addBusLane() {
+        const st = this.state;
+        const lanes = st.busLanes || 1;
+        const cost = { ironPlate: 20 * lanes, ironGear: 15 * lanes };
+        if (this.canAfford(cost, 1)) {
+          this.spendCost(cost, 1);
+          st.busLanes = lanes + 1;
+          this.addLog(`Expanded Main Bus to ${st.busLanes} parallel lanes.`, 'good');
+          this.updateUI();
+          return;
+        }
+        const smart = this.canAffordOrSmartCraft(cost, 1);
+        if (!smart.ok) return;
+        for (const step of smart.plan) {
+          this.spendCost(RECIPES[step.recipe].in, step.count);
+          st.handcraftQueue.push({ recipe: step.recipe, count: step.count, buildAfter: null });
+        }
+        const takeIron = Math.min(st.resources.ironPlate || 0, cost.ironPlate);
+        const takeGear = Math.min(st.resources.ironGear || 0, cost.ironGear);
+        st.resources.ironPlate -= takeIron;
+        st.resources.ironGear -= takeGear;
+        st.handcraftQueue.push({
+          recipe: null,
+          count: 1,
+          buildAfter: { busLane: true, refund: { ironPlate: takeIron, ironGear: takeGear } }
+        });
+        this.updateUI();
+      }
+
+      upgradeBeltTier() {
+        const st = this.state;
+        const next = BELT_TIERS[st.beltTier + 1];
+        if (!next) return;
+        if (next.reqTech && !st.tech[next.reqTech]) return;
+        if (!this.canAfford(next.cost, 1)) return;
+        this.spendCost(next.cost, 1);
+        st.beltTier += 1;
+        this.addLog(`Upgraded all Main Bus lanes to ${next.name} (${next.throughput}/s per lane)!`, 'good');
+        this.updateUI();
+      }
+
+      queueTech(tKey) {
+        const st = this.state;
+        if (st.tech[tKey] || st.activeResearch === tKey || st.researchQueue.includes(tKey)) return;
+        if (!st.activeResearch) {
+          st.activeResearch = tKey;
+          st.researchProgressSec = 0;
+        } else {
+          st.researchQueue.push(tKey);
+        }
+        this.updateUI();
+      }
+
+      getInfiniteTechCost(iKey, lvl) {
+        const def = INFINITE_TECH_DEFS[iKey];
+        return Math.round(def.baseCost * (def.growth ** lvl));
+      }
+
+      queueInfiniteTech(iKey) {
+        const st = this.state;
+        const token = `inf:${iKey}`;
+        if (!st.activeResearch) {
+          st.activeResearch = token;
+          st.researchProgressSec = 0;
+        } else {
+          st.researchQueue.push(token);
+        }
+        this.updateUI();
+      }
+
+      removeQueuedTech(idx) {
+        this.state.researchQueue.splice(idx, 1);
+        this.updateUI();
+      }
+
+      repairFactory() {
+        if ((this.state.resources.ironPlate || 0) < 15) return;
+        this.state.resources.ironPlate -= 15;
+        this.state.damaged = false;
+        this.addLog('Damaged belts and inserters repaired.', 'good');
+        this.updateUI();
+      }
+
+      stepSingleTick() {
+        const st = this.state;
+        const dt = 1 / TPS;
+        const deltaTracker = {};
+        const record = (k, amt) => {
+          if (amt !== 0) deltaTracker[k] = (deltaTracker[k] || 0) + amt;
+        };
+
+        // 1. Engineer Handcraft Queue
+        if (st.handcraftQueue.length > 0) {
+          const head = st.handcraftQueue[0];
+          if (!head.recipe && head.buildAfter) {
+            if (head.buildAfter.busLane) {
+              st.busLanes = (st.busLanes || 1) + 1;
+              this.addLog(`Expanded Main Bus to ${st.busLanes} parallel lanes.`, 'good');
+            } else {
+              const { bKey, mult } = head.buildAfter;
+              st.buildings[bKey] = (st.buildings[bKey] || 0) + mult;
+              if (bKey === 'lab' && st.buildings[bKey] === 1) {
+                this.addLog('Lab constructed. Open the Science tab to start researching.', 'tech');
+              }
+            }
+            st.handcraftQueue.shift();
+            st.handcraftProgress = 0;
+          } else if (head.recipe) {
+            const rec = RECIPES[head.recipe];
+            const workerMult = 1 + 0.20 * (st.infiniteTech.workerSpeed || 0);
+            st.handcraftProgress += SPEED_SCALE * workerMult;
+            const need = rec.ticks * SPEED_SCALE;
+            if (st.handcraftProgress >= need) {
+              st.handcraftProgress -= need;
+              for (const [outK, outV] of Object.entries(rec.out)) {
+                this.addRes(outK, outV);
+                record(outK, outV * TPS);
+              }
+              head.count -= 1;
+              if (head.count <= 0) {
+                st.handcraftQueue.shift();
+                st.handcraftProgress = 0;
+              }
+            }
+          }
+        }
+
+        // 2. Power Grid & Burner Fuel Accounting
+        let kwProduced = 0;
+        let kwDemand = 0;
+        let boilerCount = st.buildings.steamPowerUnit || 0;
+        let burnerFuelNeededKJ = 0;
+        let totalPollutionPerMin = 0;
+
+        for (const [bKey, def] of Object.entries(BUILDING_DEFS)) {
+          const count = st.buildings[bKey] || 0;
+          if (count <= 0) continue;
+          if (def.role === 'solar') kwProduced += count * def.kwOut;
+          if (def.kwDraw) kwDemand += count * def.kwDraw;
+          if (def.fuelKW) burnerFuelNeededKJ += count * (def.fuelKW / TPS);
+          if (def.pollutionPerMin) totalPollutionPerMin += count * def.pollutionPerMin;
+        }
+
+        // Burner fuel satisfaction (Burner drills & stone furnaces)
+        let burnerSat = 1;
+        let coalBurnedKJ = 0;
+        if (burnerFuelNeededKJ > 0) {
+          while (st.burnerFuelKJ < burnerFuelNeededKJ && (st.resources.coal || 0) >= 1) {
+            st.resources.coal -= 1;
+            st.burnerFuelKJ += FUEL_KJ.coal;
+            record('coal', -1 * TPS);
+          }
+          if (st.burnerFuelKJ >= burnerFuelNeededKJ) {
+            st.burnerFuelKJ -= burnerFuelNeededKJ;
+            coalBurnedKJ += burnerFuelNeededKJ;
+            burnerSat = 1;
+          } else {
+            burnerSat = st.burnerFuelKJ / burnerFuelNeededKJ;
+            coalBurnedKJ += st.burnerFuelKJ;
+            st.burnerFuelKJ = 0;
+          }
+        }
+
+        // Steam Boilers burn coal proportionally to remaining electrical demand
+        const remainingElectricDemandKW = Math.max(0, kwDemand - kwProduced);
+        const maxSteamKW = boilerCount * 1800;
+        const targetSteamKW = Math.min(maxSteamKW, remainingElectricDemandKW);
+        const boilerFuelNeededKJ = targetSteamKW / TPS;
+
+        if (boilerFuelNeededKJ > 0) {
+          let boilerSat = 1;
+          while (st.boilerFuelKJ < boilerFuelNeededKJ && (st.resources.coal || 0) >= 1) {
+            st.resources.coal -= 1;
+            st.boilerFuelKJ += FUEL_KJ.coal;
+            record('coal', -1 * TPS);
+          }
+          if (st.boilerFuelKJ >= boilerFuelNeededKJ) {
+            st.boilerFuelKJ -= boilerFuelNeededKJ;
+            coalBurnedKJ += boilerFuelNeededKJ;
+          } else {
+            boilerSat = st.boilerFuelKJ / boilerFuelNeededKJ;
+            coalBurnedKJ += st.boilerFuelKJ;
+            st.boilerFuelKJ = 0;
+          }
+          kwProduced += targetSteamKW * boilerSat;
+        }
+
+        const powerSat = kwDemand > 0 ? Math.min(1, kwProduced / kwDemand) : 1;
+        const damageMult = st.damaged ? 0.5 : 1.0;
+
+        // 3. Main Bus Throughput Ceiling (Proportional sharing across active drills so Stone never starves!)
+        const lanes = st.busLanes || 1;
+        const beltCapPerSec = BELT_TIERS[st.beltTier].throughput * lanes;
+        const maxBeltItemsThisTick = (beltCapPerSec / TPS) * damageMult;
+        const miningProdMult = 1 + 0.10 * (st.infiniteTech.miningProd || 0);
+        const trainMult = 1 + 0.25 * (st.buildings.cargoTrain || 0);
+
+        let rawDrillDemandThisTick = 0;
+        for (const [bKey, def] of Object.entries(BUILDING_DEFS)) {
+          const count = st.buildings[bKey] || 0;
+          if (count <= 0) continue;
+          if (def.role === 'drill' || def.role === 'edrill') {
+            const sat = def.role === 'drill' ? burnerSat : powerSat;
+            const availPatch = st.patches[def.ore] || 0;
+            if (availPatch > 0) {
+              rawDrillDemandThisTick += Math.min(availPatch, count * (def.ratePerSec / TPS) * sat * trainMult);
+            }
+          }
+        }
+        const drillBeltSat = rawDrillDemandThisTick > 0 ? Math.min(1, maxBeltItemsThisTick / rawDrillDemandThisTick) : 1;
+        let beltItemsUsedThisTick = 0;
+
+        // 4. Drills, Oil, Smelters, and Assemblers
+        for (const [bKey, def] of Object.entries(BUILDING_DEFS)) {
+          const count = st.buildings[bKey] || 0;
+          if (count <= 0) continue;
+
+          if (def.role === 'drill' || def.role === 'edrill') {
+            const sat = def.role === 'drill' ? burnerSat : powerSat;
+            const availPatch = st.patches[def.ore] || 0;
+            if (availPatch > 0) {
+              const extracted = Math.min(availPatch, count * (def.ratePerSec / TPS) * sat * trainMult * drillBeltSat);
+              st.patches[def.ore] -= extracted;
+              beltItemsUsedThisTick += extracted;
+              const yielded = extracted * miningProdMult;
+              this.addRes(def.ore, yielded);
+              record(def.ore, yielded * TPS);
+            }
+          } else if (def.role === 'oil') {
+            const yielded = count * (def.ratePerSec / TPS) * powerSat * miningProdMult;
+            this.addRes('crudeOil', yielded);
+            record('crudeOil', yielded * TPS);
+          } else if (def.role === 'smelter' || def.role === 'crafter') {
+            const rec = RECIPES[def.recipe];
+            const sat = def.role === 'smelter' ? burnerSat : powerSat;
+            const effectiveSpeed = Math.round(def.speedMilli * count * sat * damageMult);
+            if (effectiveSpeed <= 0) continue;
+
+            st.crafterProgress[bKey] = (st.crafterProgress[bKey] || 0) + effectiveSpeed;
+            const need = rec.ticks * SPEED_SCALE;
+            let safety = 0;
+            while (st.crafterProgress[bKey] >= need && this.canAfford(rec.in, 1) && safety < 25) {
+              st.crafterProgress[bKey] -= need;
+              this.spendCost(rec.in, 1);
+              for (const [inK, inV] of Object.entries(rec.in)) record(inK, -inV * TPS);
+              for (const [outK, outV] of Object.entries(rec.out)) {
+                this.addRes(outK, outV);
+                record(outK, outV * TPS);
+              }
+              safety++;
+            }
+            if (st.crafterProgress[bKey] > need) st.crafterProgress[bKey] = need;
+          }
+        }
+
+        // 5. Radar Sector Scanning
+        const radarCount = st.buildings.radar || 0;
+        if (radarCount > 0 && powerSat > 0) {
+          const areaCost = 100 * ((2 * st.sectorRadius + 1) ** 2) * 0.25;
+          st.radarScanProgress += radarCount * (1.5 / TPS) * powerSat;
+          if (st.radarScanProgress >= areaCost) {
+            st.radarScanProgress -= areaCost;
+            st.sectorRadius += 1;
+            const growth = (1 + st.sectorRadius / 4) ** 1.6;
+            const ores = ['ironOre', 'copperOre', 'coal', 'stone'];
+            const foundOre = ores[st.sectorRadius % ores.length];
+            const bonusAmt = Math.round(6000 * growth);
+            st.patches[foundOre] = (st.patches[foundOre] || 0) + bonusAmt;
+            this.addLog(`Radar scanned Sector Ring ${st.sectorRadius}: discovered +${bonusAmt.toLocaleString()} ${RESOURCE_DEFS[foundOre].name}!`, 'good');
+          }
+        }
+
+        // 6. Labs & Research
+        let spm = 0;
+        const labCount = st.buildings.lab || 0;
+        if (labCount > 0 && st.activeResearch && powerSat > 0) {
+          const labSpeedMult = 1 + 0.20 * (st.infiniteTech.labSpeed || 0);
+          const isInf = st.activeResearch.startsWith('inf:');
+          let reqPacks = {};
+          let timeSec = 30;
+          let techTitle = '';
+
+          if (isInf) {
+            const iKey = st.activeResearch.slice(4);
+            const iDef = INFINITE_TECH_DEFS[iKey];
+            const lvl = st.infiniteTech[iKey] || 0;
+            const cost = this.getInfiniteTechCost(iKey, lvl);
+            for (const p of iDef.packs) reqPacks[p] = cost;
+            timeSec = 30 + lvl * 5;
+            techTitle = `${iDef.name} ${lvl + 1}`;
+          } else {
+            const tDef = TECH_DEFS[st.activeResearch];
+            reqPacks = tDef.packs;
+            timeSec = tDef.timeSec;
+            techTitle = tDef.name;
+          }
+
+          const dtWork = dt * labCount * powerSat * labSpeedMult * damageMult;
+          const frac = dtWork / timeSec;
+          let canRun = true;
+          for (const [pKey, pTotal] of Object.entries(reqPacks)) {
+            if ((st.resources[pKey] || 0) < pTotal * frac) {
+              canRun = false;
+              break;
+            }
+          }
+
+          if (canRun) {
+            let tickPacks = 0;
+            for (const [pKey, pTotal] of Object.entries(reqPacks)) {
+              const consumed = pTotal * frac;
+              st.resources[pKey] -= consumed;
+              record(pKey, -consumed * TPS);
+              tickPacks += consumed;
+            }
+            spm = tickPacks * TPS * 60;
+            st.researchProgressSec += dtWork;
+
+            if (st.researchProgressSec >= timeSec) {
+              st.researchProgressSec = 0;
+              if (isInf) {
+                const iKey = st.activeResearch.slice(4);
+                st.infiniteTech[iKey] = (st.infiniteTech[iKey] || 0) + 1;
+              } else {
+                st.tech[st.activeResearch] = true;
+              }
+              this.addLog(`Research complete: ${techTitle}.`, 'tech');
+              st.activeResearch = st.researchQueue.shift() || null;
+            }
+          }
+        }
+
+        // 7. Asymptotic Biter Evolution E = 1 - e^(-H) & Protected Attack Waves
+        const pollutionThisTick = (totalPollutionPerMin / 60) * dt;
+        if (pollutionThisTick > 0 || st.evoH > 0) {
+          st.evoH += 0.000004 * dt + 0.0000009 * pollutionThisTick;
+          st.evolution = 1 - Math.exp(-st.evoH);
+        }
+
+        const defenseReady = !!st.tech.military || (st.buildings.gunTurret || 0) > 0 || (st.buildings.lab || 0) >= 1;
+        if (defenseReady && st.evolution >= 0.015 && pollutionThisTick > 0) {
+          st.waveProgress += pollutionThisTick * (0.12 + st.evolution * 0.6);
+          if (st.waveProgress >= 100) {
+            st.waveProgress = 0;
+            const waveStrength = 10 + Math.pow(st.evolution * 100, 1.5);
+            const physMult = 1 + 0.15 * (st.infiniteTech.physDamage || 0);
+            const turrets = st.buildings.gunTurret || 0;
+            const lasers = st.buildings.laserTurret || 0;
+            const ammoAvail = st.resources.firearmMag || 0;
+            const ammoNeeded = Math.min(turrets * 2, Math.ceil(waveStrength / (12 * physMult)));
+            const ammoUsed = Math.min(ammoAvail, ammoNeeded);
+            if (ammoUsed > 0) st.resources.firearmMag -= ammoUsed;
+
+            const defensePower = ammoUsed * 12 * physMult + lasers * 28 * powerSat;
+            if (defensePower >= waveStrength) {
+              st.evoH += 0.002;
+              st.evolution = 1 - Math.exp(-st.evoH);
+              this.addLog(`Biter attack repelled (${ammoUsed} firearm mags expended).`, 'info');
+            } else {
+              st.damaged = true;
+              this.addLog('Biters breached perimeter! Belts damaged (-50% speed until repaired).', 'combat');
+            }
+          }
+        }
+
+        // Smooth telemetry rates
+        for (const k of Object.keys(RESOURCE_DEFS)) {
+          const inst = deltaTracker[k] || 0;
+          this.telemetry.rates[k] = (this.telemetry.rates[k] || 0) * 0.9 + inst * 0.1;
+        }
+        this.telemetry.kwProduced = kwProduced;
+        this.telemetry.kwDemand = kwDemand;
+        this.telemetry.powerSat = powerSat;
+        this.telemetry.coalBurnPerSec = (coalBurnedKJ * TPS) / FUEL_KJ.coal;
+        this.telemetry.beltUsed = beltItemsUsedThisTick * TPS;
+        this.telemetry.beltCap = beltCapPerSec * damageMult;
+        this.telemetry.pollutionPerMin = totalPollutionPerMin;
+        this.telemetry.spm = spm;
+      }
+
+      switchTab(tab) {
+        this.activeTab = tab;
+        for (const t of ['factory', 'handcraft', 'science', 'logistics', 'defense']) {
+          document.getElementById(`tab-${t}`).classList.toggle('kg-tab-active', t === tab);
+          document.getElementById(`view-${t}`).classList.toggle('hidden', t !== tab);
+        }
+        this.updateUI();
+      }
+
+      setSpeed(spd) {
+        this.simSpeed = spd;
+        for (const s of [0, 1, 2, 5, 10]) {
+          document.getElementById(`spd-${s}`).classList.toggle('kg-link-active', s === spd);
+        }
+      }
+
+      setBuyMult(m) {
+        this.buyMultiplier = m;
+        for (const q of [1, 5, 10, 'max']) {
+          document.getElementById(`qty-${q}`).classList.toggle('kg-link-active', q === m);
+        }
+        this.updateUI();
+      }
+
+      toggleSmartCraft(checked) {
+        this.state.smartCraftOnBuild = checked;
+      }
+
+      showTooltip(title, desc, costInput, mult = 1, usedSmart = false) {
+        const tt = document.getElementById('kg-tooltip');
+        document.getElementById('tt-title').textContent = title;
+        document.getElementById('tt-desc').textContent = desc + (usedSmart ? ' (*Auto-queues missing gears/cables)' : '');
+        const costEl = document.getElementById('tt-costs');
+
+        if (typeof costInput === 'string') {
+          costEl.innerHTML = `<div class="text-[#888888]">${costInput}</div>`;
+        } else {
+          costEl.innerHTML = Object.entries(costInput).map(([k, v]) => {
+            const need = v * mult;
+            const have = Math.floor(this.state.resources[k] || 0);
+            const ok = have >= need;
+            return `<div class="flex justify-between gap-4 ${ok ? 'text-[#6fbf73]' : 'text-[#e06c6c]'}">
+              <span>${RESOURCE_DEFS[k]?.name || k}:</span>
+              <span>${have} / ${need}</span>
+            </div>`;
+          }).join('');
+        }
+        tt.classList.remove('hidden');
+      }
+
+      hideTooltip() {
+        document.getElementById('kg-tooltip').classList.add('hidden');
+      }
+
+      updateUI() {
+        const st = this.state;
+        const totalMachines = Object.values(st.buildings).reduce((a, b) => a + b, 0);
+
+        // Top Bar Status
+        const hasPower = (st.buildings.steamPowerUnit || 0) > 0 || (st.buildings.solarPanel || 0) > 0 || this.telemetry.kwDemand > 0;
+        document.getElementById('top-power').classList.toggle('hidden', !hasPower);
+        if (hasPower) {
+          const pEl = document.getElementById('top-power-val');
+          pEl.textContent = `${Math.round(this.telemetry.kwProduced)} / ${Math.round(this.telemetry.kwDemand)} kW`;
+          pEl.className = this.telemetry.powerSat < 0.99 ? 'text-[#e06c6c]' : 'text-[#6fbf73]';
+        }
+
+        document.getElementById('top-coal-burn').classList.toggle('hidden', this.telemetry.coalBurnPerSec <= 0.001);
+        document.getElementById('top-coal-val').textContent = `${this.telemetry.coalBurnPerSec.toFixed(2)}/s`;
+
+        document.getElementById('top-evo').classList.toggle('hidden', st.evolution < 0.005);
+        document.getElementById('top-evo-val').textContent = `${(st.evolution * 100).toFixed(2)}%`;
+        document.getElementById('top-damaged').classList.toggle('hidden', !st.damaged);
+
+        // Progressive Tab Unlocks
+        document.getElementById('tab-handcraft').classList.toggle('hidden', !st.discovered.ironPlate);
+        document.getElementById('tab-science').classList.toggle('hidden', (st.buildings.lab || 0) === 0 && Object.keys(st.tech).length === 0);
+        document.getElementById('tab-logistics').classList.toggle('hidden', totalMachines < 3 && !st.tech.logistics);
+        document.getElementById('tab-defense').classList.toggle('hidden', !st.tech.military && (st.buildings.gunTurret || 0) === 0 && st.evolution < 0.01);
+
+        // Resource Ledger
+        const ledger = document.getElementById('resource-ledger');
+        const visibleRes = Object.keys(RESOURCE_DEFS).filter(k => st.discovered[k]);
+        ledger.innerHTML = visibleRes.map(k => {
+          const val = st.resources[k] || 0;
+          const rate = this.telemetry.rates[k] || 0;
+          const rateStr = Math.abs(rate) >= 0.02 ? `${rate > 0 ? '+' : ''}${rate.toFixed(2)}/s` : '';
+          const rateColor = rate > 0.02 ? 'text-[#6fbf73]' : rate < -0.02 ? 'text-[#e06c6c]' : 'text-[#666666]';
+          return `
+            <div class="flex items-center justify-between py-0.5 border-b border-[#232323]">
+              <span class="text-[#cccccc] truncate pr-2">${RESOURCE_DEFS[k].name}</span>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="text-[#ffffff]">${val >= 1000 ? (val / 1000).toFixed(2) + 'k' : Math.floor(val)}</span>
+                <span class="w-16 text-right text-[11px] ${rateColor}">${rateStr}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        // Ore Patch Reserves
+        const showPatches = totalMachines > 0 || st.sectorRadius > 0;
+        document.getElementById('patch-section').classList.toggle('hidden', !showPatches);
+        if (showPatches) {
+          document.getElementById('patch-ledger').innerHTML = Object.entries(st.patches).map(([k, amt]) => `
+            <div class="flex justify-between">
+              <span>${RESOURCE_DEFS[k].name}</span>
+              <span class="${amt < 1000 ? 'text-[#e06c6c]' : 'text-[#999999]'}">${Math.floor(amt).toLocaleString()}</span>
+            </div>
+          `).join('');
+        }
+
+        // Bus Indicator
+        document.getElementById('bus-indicator').classList.toggle('hidden', totalMachines < 2);
+        document.getElementById('bus-indicator').textContent = `Bus: ${this.telemetry.beltUsed.toFixed(1)}/${this.telemetry.beltCap.toFixed(0)}/s`;
+        document.getElementById('spm-status').classList.toggle('hidden', (st.buildings.lab || 0) === 0);
+        document.getElementById('spm-status').textContent = `${this.telemetry.spm.toFixed(1)} SPM`;
+
+        // Factory Controls Bar
+        document.getElementById('factory-controls-bar').classList.toggle('hidden', !st.discovered.ironPlate);
+        document.getElementById('chk-smart-craft').checked = !!st.smartCraftOnBuild;
+
+        // Factory Tab: Manual Buttons (only re-render DOM when HTML changes so clicks never drop!)
+        const manualGrid = document.getElementById('manual-grid');
+        const manuals = this.getManualDefs().filter(m => m.unlocked);
+        const manualHtml = manuals.map(m => `
+          <button onmousedown="if(!this.disabled) game.manualAction('${m.id}')"
+            onmouseenter="game.showTooltip('${m.label}', '${m.desc.replace(/'/g, "\\'")}', '${m.costText}')"
+            onmouseleave="game.hideTooltip()"
+            ${!m.canDo ? 'disabled' : ''}
+            class="kg-btn flex justify-between items-center ${!m.canDo ? 'kg-btn-disabled' : ''}">
+            <span>${m.label}</span>
+          </button>
+        `).join('');
+        if (manualGrid.innerHTML !== manualHtml) manualGrid.innerHTML = manualHtml;
+
+        // Factory Tab: Buildings
+        const unlockedBlds = Object.entries(BUILDING_DEFS).filter(([k, def]) => {
+          if (def.tab !== 'factory') return false;
+          if (def.reqTech) return !!st.tech[def.reqTech];
+          return def.unlockFn ? def.unlockFn(st) : false;
+        });
+
+        document.getElementById('buildings-divider').classList.toggle('hidden', unlockedBlds.length === 0);
+        document.getElementById('qty-bar').classList.toggle('hidden', totalMachines < 2);
+
+        const bGrid = document.getElementById('buildings-grid');
+        const bGridHtml = unlockedBlds.map(([bKey, def]) => {
+          const count = st.buildings[bKey] || 0;
+          const mult = this.buyMultiplier === 'max' ? Math.max(1, this.getMaxAffordable(def.cost)) : this.buyMultiplier;
+          const smartCheck = this.canAffordOrSmartCraft(def.cost, mult);
+          const canAfford = smartCheck.ok;
+          const costJson = JSON.stringify(def.cost).replace(/"/g, '&quot;');
+          return `
+            <button onmousedown="game.buyBuilding('${bKey}')"
+              onmouseenter="game.showTooltip('${def.name} (${count})', '${def.desc.replace(/'/g, "\\'")}', ${costJson}, ${mult}, ${smartCheck.usedSmart})"
+              onmouseleave="game.hideTooltip()"
+              class="kg-btn flex justify-between items-center ${!canAfford ? 'kg-btn-disabled' : ''}">
+              <span>${def.name}${smartCheck.usedSmart ? ' <span class="text-[#d99b38] text-[10px]">*</span>' : ''}</span>
+              <span class="kg-mono text-[#999999]">(${count})</span>
+            </button>
+          `;
+        }).join('');
+        if (bGrid.innerHTML !== bGridHtml) bGrid.innerHTML = bGridHtml;
+
+        // Dedicated Right-Column Engineer Queue Box
+        const qBox = document.getElementById('queue-box');
+        const clearBtn = document.getElementById('btn-clear-queue');
+        if (st.handcraftQueue.length === 0) {
+          clearBtn.classList.add('hidden');
+          const idleHtml = `<span class="text-[#555555] text-[11px]">Idle — ready to craft</span>`;
+          if (qBox.innerHTML !== idleHtml) qBox.innerHTML = idleHtml;
+        } else {
+          clearBtn.classList.remove('hidden');
+          const head = st.handcraftQueue[0];
+          let pct = 0;
+          let headLabel = '';
+          if (head.recipe) {
+            const need = RECIPES[head.recipe].ticks * SPEED_SCALE;
+            pct = Math.min(100, Math.floor((st.handcraftProgress / need) * 100));
+            headLabel = `${RESOURCE_DEFS[head.recipe]?.name || head.recipe} x${head.count}`;
+          } else if (head.buildAfter) {
+            headLabel = head.buildAfter.busLane ? 'Place Bus Lane' : `Place ${BUILDING_DEFS[head.buildAfter.bKey].name}`;
+          }
+          const extra = st.handcraftQueue.length > 1 ? ` (+${st.handcraftQueue.length - 1} more)` : '';
+          qBox.innerHTML = `
+            <div class="flex justify-between text-[11px] text-[#e5e5e5] mb-1">
+              <span class="truncate">${headLabel}${extra}</span>
+              <span class="text-[#d99b38]">${pct}%</span>
+            </div>
+            <div class="w-full h-1.5 bg-[#262626] overflow-hidden">
+              <div class="h-full bg-[#d99b38]" style="width:${pct}%"></div>
+            </div>
+          `;
+        }
+
+        // Handcraft Tab
+        const pocketDefs = this.getPocketDefs();
+        const pGrid = document.getElementById('pocket-craft-grid');
+        const pGridHtml = Object.entries(pocketDefs).filter(([k, d]) => d.req(st)).map(([rKey, pDef]) => {
+          const rec = RECIPES[rKey];
+          const can1 = this.canAfford(rec.in, 1);
+          const sec = (rec.ticks / TPS).toFixed(1);
+          const costJson = JSON.stringify(rec.in).replace(/"/g, '&quot;');
+          return `
+            <div class="kg-btn flex items-center justify-between gap-2 ${!can1 ? 'kg-btn-disabled' : ''}"
+              onmouseenter="game.showTooltip('${pDef.label}', 'Hand-crafts in ${sec}s.', ${costJson}, 1)"
+              onmouseleave="game.hideTooltip()">
+              <span onmousedown="game.enqueueHandcraft('${rKey}', 1)" class="flex-1 cursor-pointer">${pDef.label} <span class="text-[10px] text-[#777777] kg-mono">(${sec}s)</span></span>
+              <div class="flex items-center gap-1.5 kg-mono text-[11px]">
+                <a onmousedown="game.enqueueHandcraft('${rKey}', 1)" class="kg-link">+1</a>
+                <a onmousedown="game.enqueueHandcraft('${rKey}', 5)" class="kg-link">+5</a>
+              </div>
+            </div>
+          `;
+        }).join('');
+        if (pGrid.innerHTML !== pGridHtml) pGrid.innerHTML = pGridHtml;
+
+        // Science Tab
+        const actNameEl = document.getElementById('active-tech-name');
+        const actProgEl = document.getElementById('active-tech-progress');
+        if (!st.activeResearch) {
+          actNameEl.textContent = 'None';
+          actProgEl.textContent = '0%';
+        } else if (st.activeResearch.startsWith('inf:')) {
+          const iKey = st.activeResearch.slice(4);
+          const lvl = st.infiniteTech[iKey] || 0;
+          const timeSec = 30 + lvl * 5;
+          actNameEl.textContent = `${INFINITE_TECH_DEFS[iKey].name} (Lvl ${lvl + 1})`;
+          actProgEl.textContent = `${Math.min(100, Math.floor((st.researchProgressSec / timeSec) * 100))}%`;
+        } else {
+          const tDef = TECH_DEFS[st.activeResearch];
+          actNameEl.textContent = tDef.name;
+          actProgEl.textContent = `${Math.min(100, Math.floor((st.researchProgressSec / tDef.timeSec) * 100))}%`;
+        }
+
+        const qBar = document.getElementById('research-queue-bar');
+        qBar.classList.toggle('hidden', st.researchQueue.length === 0);
+        if (st.researchQueue.length > 0) {
+          document.getElementById('research-queue-list').innerHTML = st.researchQueue.map((item, idx) => {
+            const label = item.startsWith('inf:') ? `${INFINITE_TECH_DEFS[item.slice(4)].name} ∞` : TECH_DEFS[item].name;
+            return `<span onmousedown="game.removeQueuedTech(${idx})" class="px-1.5 py-0.5 bg-[#252525] border border-[#3a3a3a] cursor-pointer hover:border-[#e06c6c]">${idx + 1}. ${label} ×</span>`;
+          }).join('');
+        }
+
+        const techGrid = document.getElementById('tech-grid');
+        const techHtml = Object.entries(TECH_DEFS).filter(([k, tDef]) => {
+          if (st.tech[k]) return false;
+          for (const pk of Object.keys(tDef.packs)) {
+            if (pk === 'greenScience' && !st.tech.logisticScience && !st.discovered.greenScience) return false;
+            if (pk === 'blueScience' && !st.tech.chemicalScience && !st.discovered.blueScience) return false;
+            if ((pk === 'purpleScience' || pk === 'yellowScience') && !st.tech.chemicalScience) return false;
+          }
+          return true;
+        }).map(([tKey, tDef]) => {
+          const isQueued = st.activeResearch === tKey || st.researchQueue.includes(tKey);
+          const costJson = JSON.stringify(tDef.packs).replace(/"/g, '&quot;');
+          return `
+            <button onmousedown="if(!this.disabled) game.queueTech('${tKey}')"
+              onmouseenter="game.showTooltip('${tDef.name}', '${tDef.desc.replace(/'/g, "\\'")}', ${costJson}, 1)"
+              onmouseleave="game.hideTooltip()"
+              ${isQueued ? 'disabled' : ''}
+              class="kg-btn flex justify-between items-center ${isQueued ? 'kg-btn-disabled' : ''}">
+              <span>${tDef.name}</span>
+              <span class="kg-mono text-[11px] text-[#888888]">${isQueued ? 'queued' : `${tDef.timeSec}s`}</span>
+            </button>
+          `;
+        }).join('');
+        if (techGrid.innerHTML !== techHtml) techGrid.innerHTML = techHtml;
+
+        // Infinite Techs
+        const showInf = !!st.tech.chemicalScience;
+        document.getElementById('infinite-tech-section').classList.toggle('hidden', !showInf);
+        if (showInf) {
+          const infGrid = document.getElementById('infinite-tech-grid');
+          const infHtml = Object.entries(INFINITE_TECH_DEFS).map(([iKey, iDef]) => {
+            const lvl = st.infiniteTech[iKey] || 0;
+            const cost = this.getInfiniteTechCost(iKey, lvl);
+            const packsObj = Object.fromEntries(iDef.packs.map(p => [p, cost]));
+            const costJson = JSON.stringify(packsObj).replace(/"/g, '&quot;');
+            return `
+              <button onmousedown="game.queueInfiniteTech('${iKey}')"
+                onmouseenter="game.showTooltip('${iDef.name} (Lvl ${lvl})', '${iDef.desc}', ${costJson}, 1)"
+                onmouseleave="game.hideTooltip()"
+                class="kg-btn flex justify-between items-center">
+                <span>${iDef.name}</span>
+                <span class="kg-mono text-[#999999]">(Lvl ${lvl})</span>
+              </button>
+            `;
+          }).join('');
+          if (infGrid.innerHTML !== infHtml) infGrid.innerHTML = infHtml;
+        }
+
+        // Logistics Tab
+        const lanes = st.busLanes || 1;
+        const curTier = BELT_TIERS[st.beltTier];
+        const nextTier = BELT_TIERS[st.beltTier + 1];
+        const totalBusCap = curTier.throughput * lanes;
+        document.getElementById('log-belt-tier').textContent = `${lanes}x ${curTier.name} (${totalBusCap}/s)`;
+        const beltArea = document.getElementById('belt-upgrade-area');
+        const laneIron = 20 * lanes;
+        const laneGear = 15 * lanes;
+        const laneCanAfford = this.canAffordOrSmartCraft({ ironPlate: laneIron, ironGear: laneGear }, 1).ok;
+        let beltHtml = `
+          <div class="space-y-1.5">
+            <button onmousedown="game.addBusLane()" class="kg-btn w-full flex justify-between items-center ${!laneCanAfford ? 'kg-btn-disabled' : ''}">
+              <span>Add Bus Lane #${lanes + 1} (+${curTier.throughput}/s)</span>
+              <span class="kg-mono text-[11px] text-[#888888]">${laneIron} iron plate, ${laneGear} iron gear</span>
+            </button>
+        `;
+        if (nextTier) {
+          const techOk = !nextTier.reqTech || !!st.tech[nextTier.reqTech];
+          beltHtml += `
+            <button onmousedown="if(!this.disabled) game.upgradeBeltTier()" ${!techOk ? 'disabled' : ''} class="kg-btn w-full flex justify-between items-center ${!techOk ? 'kg-btn-disabled' : ''}">
+              <span>Upgrade All Lanes to ${nextTier.name} (${nextTier.throughput * lanes}/s)</span>
+              <span class="kg-mono text-[11px] text-[#888888]">${techOk ? Object.entries(nextTier.cost).map(([k, v]) => `${v} ${RESOURCE_DEFS[k].name}`).join(', ') : `req: ${TECH_DEFS[nextTier.reqTech].name}`}</span>
+            </button>
+          `;
+        }
+        beltHtml += `</div>`;
+        if (beltArea.innerHTML !== beltHtml) beltArea.innerHTML = beltHtml;
+
+        const areaCost = 100 * ((2 * st.sectorRadius + 1) ** 2) * 0.25;
+        document.getElementById('radar-scan-text').textContent = `${st.radarScanProgress.toFixed(1)} / ${areaCost.toFixed(0)} (R=${st.sectorRadius})`;
+        document.getElementById('radar-rate-text').textContent = `${st.buildings.radar || 0} Radars (${((st.buildings.radar || 0) * 1.5 * this.telemetry.powerSat).toFixed(1)} scan/s)`;
+        document.getElementById('train-rate-text').textContent = `${st.buildings.cargoTrain || 0} Trains (+${((st.buildings.cargoTrain || 0) * 25)}% ore haul)`;
+
+        const logGrid = document.getElementById('logistics-grid');
+        const logGridHtml = Object.entries(BUILDING_DEFS)
+          .filter(([k, d]) => d.tab === 'logistics' && (!d.reqTech || st.tech[d.reqTech]))
+          .map(([bKey, def]) => {
+            const count = st.buildings[bKey] || 0;
+            const costJson = JSON.stringify(def.cost).replace(/"/g, '&quot;');
+            return `<button onmousedown="game.buyBuilding('${bKey}')"
+              onmouseenter="game.showTooltip('${def.name}', '${def.desc}', ${costJson}, 1)"
+              onmouseleave="game.hideTooltip()"
+              class="kg-btn flex justify-between items-center">
+              <span>${def.name}</span>
+              <span class="kg-mono text-[#999999]">(${count})</span>
+            </button>`;
+          }).join('');
+        if (logGrid.innerHTML !== logGridHtml) logGrid.innerHTML = logGridHtml;
+
+        // Defense Tab
+        const evoTier = st.evolution >= 0.9 ? 'Behemoth Biters' : st.evolution >= 0.5 ? 'Big Biters & Spitters' : st.evolution >= 0.2 ? 'Medium Biters' : 'Small Biters';
+        document.getElementById('def-evo-val').textContent = `${(st.evolution * 100).toFixed(3)}% (${evoTier})`;
+        document.getElementById('def-wave-val').textContent = `${this.telemetry.pollutionPerMin.toFixed(1)}/m · Wave ${Math.floor(st.waveProgress)}%`;
+        document.getElementById('def-turret-val').textContent = `${st.buildings.gunTurret || 0} Gun Turrets · ${st.buildings.laserTurret || 0} Laser Turrets`;
+        document.getElementById('btn-repair').classList.toggle('hidden', !st.damaged);
+
+        const defGrid = document.getElementById('defense-grid');
+        const defGridHtml = Object.entries(BUILDING_DEFS)
+          .filter(([k, d]) => d.tab === 'defense' && (d.reqTech ? st.tech[d.reqTech] : d.unlockFn(st)))
+          .map(([bKey, def]) => {
+            const count = st.buildings[bKey] || 0;
+            const costJson = JSON.stringify(def.cost).replace(/"/g, '&quot;');
+            return `<button onmousedown="game.buyBuilding('${bKey}')"
+              onmouseenter="game.showTooltip('${def.name}', '${def.desc}', ${costJson}, 1)"
+              onmouseleave="game.hideTooltip()"
+              class="kg-btn flex justify-between items-center">
+              <span>${def.name}</span>
+              <span class="kg-mono text-[#999999]">(${count})</span>
+            </button>`;
+          }).join('');
+        if (defGrid.innerHTML !== defGridHtml) defGrid.innerHTML = defGridHtml;
+      }
+
+      saveGame(manual = false) {
+        this.state.lastSaveTime = Date.now();
+        localStorage.setItem(SAVE_KEY, JSON.stringify(this.state));
+        document.getElementById('save-status').textContent = manual ? 'Saved!' : `Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      }
+
+      loadGame() {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) {
+          this.renderLogs();
+          this.updateUI();
+          return;
+        }
+        try {
+          const parsed = JSON.parse(raw);
+          this.state = { ...this.getInitialState(), ...parsed };
+          this.renderLogs();
+
+          // Offline catch-up (up to 24h)
+          const elapsedSec = Math.min(86400, Math.max(0, (Date.now() - (this.state.lastSaveTime || Date.now())) / 1000));
+          if (elapsedSec > 10) {
+            const totalTicks = Math.floor(elapsedSec * TPS);
+            const maxSimTicks = 90000;
+            if (totalTicks <= maxSimTicks) {
+              for (let i = 0; i < totalTicks; i++) this.stepSingleTick();
+            } else {
+              for (let i = 0; i < maxSimTicks; i++) this.stepSingleTick();
+              const scale = (totalTicks - maxSimTicks) / maxSimTicks;
+              for (const [k, r] of Object.entries(this.telemetry.rates)) {
+                if (r > 0) this.addRes(k, r * (scale * (maxSimTicks / TPS)));
+              }
+            }
+            this.addLog(`Offline shift simulated (${Math.floor(elapsedSec / 60)}m ${Math.floor(elapsedSec % 60)}s).`, 'good');
+          }
+          this.updateUI();
+        } catch (e) {
+          console.error('Failed to load save', e);
+          this.renderLogs();
+          this.updateUI();
+        }
+      }
+
+      openExportModal() {
+        const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(this.state))));
+        document.getElementById('modal-title').textContent = 'Export / Import Save';
+        document.getElementById('modal-body').innerHTML = `
+          <p class="text-[#999999]">Copy your save string or paste one below to import:</p>
+          <textarea id="export-textarea" class="w-full h-28 bg-[#121212] border border-[#333333] p-2 kg-mono text-[11px] text-[#d4d4d4]">${encoded}</textarea>
+        `;
+        document.getElementById('modal-footer').innerHTML = `
+          <button onmousedown="game.importSaveString()" class="kg-btn text-xs">Import</button>
+          <button onmousedown="game.closeModal()" class="kg-btn text-xs">Close</button>
+        `;
+        const mb = document.getElementById('modal-backdrop');
+        mb.classList.remove('hidden');
+        mb.classList.add('flex');
+      }
+
+      importSaveString() {
+        try {
+          const val = document.getElementById('export-textarea').value.trim();
+          const parsed = JSON.parse(decodeURIComponent(escape(atob(val))));
+          localStorage.setItem(SAVE_KEY, JSON.stringify(parsed));
+          location.reload();
+        } catch (e) {
+          this.addLog('Invalid save string.', 'combat');
+          this.closeModal();
+        }
+      }
+
+      confirmReset() {
+        document.getElementById('modal-title').textContent = 'Reset Save';
+        document.getElementById('modal-body').innerHTML = `<p class="text-[#cccccc]">Wipe your save and restart from the crash site?</p>`;
+        document.getElementById('modal-footer').innerHTML = `
+          <button onmousedown="localStorage.removeItem('${SAVE_KEY}'); location.reload();" class="kg-btn text-xs text-[#e06c6c]">Yes, Reset</button>
+          <button onmousedown="game.closeModal()" class="kg-btn text-xs">Cancel</button>
+        `;
+        const mb = document.getElementById('modal-backdrop');
+        mb.classList.remove('hidden');
+        mb.classList.add('flex');
+      }
+
+      closeModal() {
+        const mb = document.getElementById('modal-backdrop');
+        mb.classList.add('hidden');
+        mb.classList.remove('flex');
+      }
+
+      startLoop() {
+        setInterval(() => this.saveGame(false), 15000);
+
+        document.addEventListener('mousemove', (e) => {
+          const tt = document.getElementById('kg-tooltip');
+          if (!tt.classList.contains('hidden')) {
+            const x = Math.min(window.innerWidth - tt.offsetWidth - 12, e.clientX + 14);
+            const y = Math.min(window.innerHeight - tt.offsetHeight - 12, e.clientY + 14);
+            tt.style.left = `${Math.max(8, x)}px`;
+            tt.style.top = `${Math.max(8, y)}px`;
+          }
+        });
+
+        const frame = (now) => {
+          const dtSec = Math.min(0.25, (now - this.lastFrameTime) / 1000);
+          this.lastFrameTime = now;
+
+          if (this.simSpeed > 0) {
+            this.tickAccumulator += dtSec * TPS * this.simSpeed;
+            const ticksToRun = Math.min(600, Math.floor(this.tickAccumulator));
+            this.tickAccumulator -= ticksToRun;
+            for (let i = 0; i < ticksToRun; i++) {
+              this.stepSingleTick();
+            }
+          }
+
+          this.uiSyncTimer += dtSec;
+          if (this.uiSyncTimer >= 0.1) {
+            this.uiSyncTimer = 0;
+            this.updateUI();
+          }
+
+          requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }
+    }
+
+    const game = new FactoryGame();
+  </script>
+</body>
+</html>

@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Factory Protocol</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- Top Status Bar -->
+  <header class="fp-header">
+    <div class="fp-header-left">
+      <span class="fp-brand">FACTORY PROTOCOL</span>
+      <span class="fp-version kg-mono">60 TPS</span>
+      <span id="top-power" class="fp-stat kg-mono hidden">
+        Power: <span id="top-power-val" class="text-bright">0 / 0 kW</span>
+      </span>
+      <span id="top-coal-burn" class="fp-stat kg-mono hidden">
+        Coal burn: <span id="top-coal-val" class="text-bright">0.00/s</span>
+      </span>
+      <span id="top-evo" class="fp-stat kg-mono hidden">
+        Evo: <span id="top-evo-val" class="text-amber">0.00%</span>
+      </span>
+      <span id="top-low-fuel" class="kg-mono text-amber hidden">[BURNERS OUT OF COAL]</span>
+      <span id="top-damaged" class="kg-mono text-red hidden">
+        [BELTS DAMAGED -25% — <button id="btn-top-repair" type="button" class="kg-link text-red">Repair 15 Iron</button>]
+      </span>
+    </div>
+
+    <div class="fp-header-right kg-mono">
+      <div class="fp-speed-group" id="speed-controls">
+        <span class="text-muted">Speed:</span>
+        <button type="button" data-speed="0" class="kg-link">0x</button>
+        <button type="button" data-speed="1" class="kg-link kg-link-active">1x</button>
+        <button type="button" data-speed="2" class="kg-link">2x</button>
+        <button type="button" data-speed="5" class="kg-link">5x</button>
+        <button type="button" data-speed="10" class="kg-link">10x</button>
+      </div>
+      <span class="fp-divider">|</span>
+      <button id="btn-save" type="button" class="kg-link">save</button>
+      <button id="btn-export" type="button" class="kg-link">export</button>
+      <button id="btn-wipe" type="button" class="kg-link text-red">wipe</button>
+    </div>
+  </header>
+
+  <!-- Main 3-Column Kittens Game Layout -->
+  <div class="fp-layout">
+
+    <!-- LEFT COLUMN: Resource Ledger -->
+    <aside class="kg-panel fp-col-side">
+      <div>
+        <div class="fp-sec-head">
+          <span class="fp-sec-title">Resources</span>
+          <span id="bus-indicator" class="fp-sec-sub kg-mono hidden">Bus: 0.0/15/s</span>
+        </div>
+
+        <div id="resource-ledger" class="fp-ledger kg-mono"></div>
+
+        <div id="patch-section" class="fp-patch-section hidden">
+          <div class="fp-sec-title" style="margin-bottom: 6px;">Ore Deposits</div>
+          <div id="patch-ledger" class="fp-patch-list kg-mono"></div>
+        </div>
+      </div>
+
+      <div class="fp-col-foot kg-mono">
+        <span id="save-status">Ready</span>
+        <span id="spm-status" class="text-blue hidden">0.0 SPM</span>
+      </div>
+    </aside>
+
+    <!-- CENTER COLUMN: Tabs & Action Grids -->
+    <main class="kg-panel fp-col-center">
+      <nav class="fp-tabs" id="main-tabs">
+        <button type="button" id="tab-factory" data-tab="factory" class="kg-tab kg-tab-active">Factory</button>
+        <button type="button" id="tab-handcraft" data-tab="handcraft" class="kg-tab hidden">Handcraft</button>
+        <button type="button" id="tab-science" data-tab="science" class="kg-tab hidden">Science</button>
+        <button type="button" id="tab-logistics" data-tab="logistics" class="kg-tab hidden">Logistics</button>
+        <button type="button" id="tab-defense" data-tab="defense" class="kg-tab hidden">Defense</button>
+      </nav>
+
+      <!-- TAB 1: FACTORY -->
+      <section id="view-factory" class="fp-view">
+        <div id="manual-grid" class="fp-btn-grid"></div>
+
+        <div id="factory-controls-bar" class="fp-controls-bar hidden">
+          <div class="fp-controls-left">
+            <label class="fp-check-label">
+              <input type="checkbox" id="chk-smart-craft" />
+              <span>Auto-queue missing gears/cables on build</span>
+            </label>
+            <label id="show-hidden-wrap" class="fp-check-label hidden">
+              <input type="checkbox" id="chk-show-hidden" />
+              <span>Show hidden (<span id="hidden-count">0</span>)</span>
+            </label>
+          </div>
+          <div id="qty-bar" class="fp-qty-bar kg-mono hidden">
+            <span class="text-muted">Buy:</span>
+            <button type="button" data-qty="1" class="kg-link kg-link-active">1x</button>
+            <button type="button" data-qty="5" class="kg-link">5x</button>
+            <button type="button" data-qty="10" class="kg-link">10x</button>
+            <button type="button" data-qty="max" class="kg-link">max</button>
+          </div>
+        </div>
+
+        <div id="buildings-divider" class="hidden">
+          <div id="factory-subtabs" class="fp-subtabs hidden">
+            <button type="button" data-fcat="all" class="fp-subtab fp-subtab-active">All</button>
+            <button type="button" data-fcat="extract" class="fp-subtab">Extraction</button>
+            <button type="button" data-fcat="smelt" class="fp-subtab">Smelting</button>
+            <button type="button" data-fcat="craft" class="fp-subtab">Crafting</button>
+            <button type="button" data-fcat="power" class="fp-subtab">Power</button>
+          </div>
+          <div id="buildings-grid" class="fp-btn-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: HANDCRAFT -->
+      <section id="view-handcraft" class="fp-view hidden">
+        <div class="text-muted" style="font-size: 12px;">
+          Assemble intermediate components by hand. Queued crafts run sequentially using your Engineer's crafting speed.
+        </div>
+        <div id="pocket-craft-grid" class="fp-btn-grid"></div>
+      </section>
+
+      <!-- TAB 3: SCIENCE -->
+      <section id="view-science" class="fp-view hidden">
+        <div>
+          <div class="fp-sec-head" style="margin-bottom: 6px;">
+            <div>
+              <span class="text-muted">Active Research:</span>
+              <span id="active-tech-name" class="text-bright" style="font-weight: 500; margin-left: 4px;">None</span>
+              <span id="active-tech-stalled" class="kg-mono text-amber hidden" style="margin-left: 6px; font-size: 11px;">(need packs)</span>
+              <button id="btn-cancel-research" type="button" class="kg-link text-red hidden" style="margin-left: 8px; font-size: 11px;">cancel</button>
+            </div>
+            <div id="active-tech-progress" class="kg-mono text-blue">0%</div>
+          </div>
+          <div class="fp-progress-track">
+            <div id="active-tech-bar" class="fp-progress-fill fp-progress-blue"></div>
+          </div>
+        </div>
+
+        <div id="research-queue-bar" class="fp-inset-box hidden">
+          <div class="text-muted">Queued Technologies:</div>
+          <div id="research-queue-list" class="fp-queue-chips"></div>
+        </div>
+
+        <div>
+          <div class="fp-sec-title" style="margin-bottom: 8px;">Technologies</div>
+          <div id="tech-grid" class="fp-btn-grid"></div>
+        </div>
+
+        <div id="infinite-tech-section" class="fp-sub-section hidden">
+          <div class="fp-sec-title">Infinite Research</div>
+          <div id="infinite-tech-grid" class="fp-btn-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: LOGISTICS -->
+      <section id="view-logistics" class="fp-view hidden">
+        <div class="fp-inset-box">
+          <div class="fp-kv-row">
+            <span class="fp-kv-label">Radar Sector Scan:</span>
+            <span id="radar-scan-text" class="kg-mono text-amber">0.0 / 25 (R=0)</span>
+          </div>
+          <div class="fp-kv-row">
+            <span class="fp-kv-label">Active Radars:</span>
+            <span id="radar-rate-text" class="kg-mono text-bright">0 Radars (0.0 scan/s)</span>
+          </div>
+          <div class="fp-kv-row">
+            <span class="fp-kv-label">Rail Haulage:</span>
+            <span id="train-rate-text" class="kg-mono text-bright">0 Trains (+0% ore haul)</span>
+          </div>
+        </div>
+
+        <div id="logistics-grid" class="fp-btn-grid"></div>
+      </section>
+
+      <!-- TAB 5: DEFENSE -->
+      <section id="view-defense" class="fp-view hidden">
+        <div class="fp-inset-box">
+          <div class="fp-kv-row">
+            <span class="fp-kv-label">Evolution Factor:</span>
+            <span id="def-evo-val" class="kg-mono text-amber">0.000% (Small Biters)</span>
+          </div>
+          <div class="fp-kv-row">
+            <span class="fp-kv-label">Pollution / Next Attack:</span>
+            <span id="def-wave-val" class="kg-mono text-bright">0.0/m · Wave 0%</span>
+          </div>
+          <div class="fp-kv-row">
+            <span class="fp-kv-label">Perimeter Firepower:</span>
+            <span id="def-turret-val" class="kg-mono text-green">0 Gun Turrets · 0 Laser Turrets</span>
+          </div>
+          <div id="btn-repair-wrap" class="hidden" style="padding-top: 4px;">
+            <button id="btn-defense-repair" type="button" class="kg-btn kg-btn-full kg-btn-center kg-btn-danger">
+              Repair Damaged Belts (15 Iron Plates)
+            </button>
+          </div>
+        </div>
+
+        <div id="defense-grid" class="fp-btn-grid"></div>
+      </section>
+    </main>
+
+    <!-- RIGHT COLUMN: Engineer Queue & Event Log -->
+    <aside class="kg-panel fp-col-side">
+      <div class="fp-right-stack">
+        <div class="fp-queue-section">
+          <div class="fp-sec-head" style="border-bottom: none; margin-bottom: 4px; padding-bottom: 0;">
+            <span class="fp-sec-title">Engineer Queue</span>
+            <button id="btn-clear-queue" type="button" class="kg-link text-red hidden" style="font-size: 11px;">cancel</button>
+          </div>
+          <div id="queue-box" class="fp-queue-box kg-mono">
+            <span id="queue-idle-msg" class="fp-queue-idle">Idle — ready to craft</span>
+            <div id="queue-active-wrap" class="hidden">
+              <div class="fp-queue-top">
+                <span id="queue-head-label" class="fp-queue-label"></span>
+                <span id="queue-head-pct" class="text-amber">0%</span>
+              </div>
+              <div class="fp-progress-track">
+                <div id="queue-head-bar" class="fp-progress-fill"></div>
+              </div>
+              <div id="queue-next-line" class="fp-queue-next hidden"></div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="fp-sec-head">
+            <span class="fp-sec-title">Log</span>
+            <button id="btn-clear-log" type="button" class="kg-link" style="font-size: 11px;">clear</button>
+          </div>
+          <div id="event-log" class="fp-log-list"></div>
+        </div>
+      </div>
+
+      <div class="fp-col-foot">
+        <span>Hover any button for exact Factorio recipes &amp; rates.</span>
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- Floating Kittens-Style Hover Tooltip -->
+  <div id="kg-tooltip" class="fp-tooltip hidden">
+    <div id="tt-title" class="fp-tt-title"></div>
+    <div id="tt-desc" class="fp-tt-desc"></div>
+    <div id="tt-costs" class="fp-tt-costs kg-mono"></div>
+  </div>
+
+  <!-- Modal for Export / Import / Reset -->
+  <div id="modal-backdrop" class="fp-modal-backdrop hidden">
+    <div class="kg-panel fp-modal">
+      <div class="fp-modal-head">
+        <span id="modal-title" class="fp-modal-title">Notice</span>
+        <button id="btn-modal-close" type="button" class="kg-link" style="font-size: 12px;">close</button>
+      </div>
+      <div id="modal-body" class="fp-modal-body"></div>
+      <div id="modal-footer" class="fp-modal-foot"></div>
+    </div>
+  </div>
+
+  <script defer src="sim.js"></script>
+  <script defer src="ui.js"></script>
+  <script defer src="main.js"></script>
+</body>
+</html>
