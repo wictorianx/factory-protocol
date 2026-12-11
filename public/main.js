@@ -91,16 +91,42 @@
     ui.setSpeedActive(simSpeed);
     ui.render();
 
-    // Keyboard shortcuts: Space (pause/resume), 1-5 (switch unlocked tabs)
+    // Keyboard shortcuts
     const tabOrder = ['factory', 'handcraft', 'science', 'logistics', 'defense'];
+    const speedSteps = [0, 1, 2, 5, 10];
+    const subTabKeys = { q: 'all', w: 'extract', e: 'smelt', r: 'craft', t: 'power' };
+
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && ui.isModalOpen()) {
+        ui.closeModal();
+        return;
+      }
+
       const tag = e.target && e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
+      if (e.key === '?') {
+        e.preventDefault();
+        if (ui.isModalOpen()) ui.closeModal();
+        else ui.openHotkeysModal();
+        return;
+      }
+
       if (e.code === 'Space') {
         e.preventDefault();
         callbacks.onSpeedChange(simSpeed > 0 ? 0 : lastNonzeroSpeed);
+        return;
+      }
+
+      if (e.key === '[' || e.key === '-') {
+        const curIdx = speedSteps.indexOf(simSpeed);
+        if (curIdx > 0) callbacks.onSpeedChange(speedSteps[curIdx - 1]);
+        return;
+      }
+      if (e.key === ']' || e.key === '=') {
+        const curIdx = speedSteps.indexOf(simSpeed);
+        if (curIdx >= 0 && curIdx < speedSteps.length - 1) callbacks.onSpeedChange(speedSteps[curIdx + 1]);
         return;
       }
 
@@ -111,6 +137,32 @@
         if (tabBtn && !tabBtn.classList.contains('hidden')) {
           ui.switchTab(tabName);
         }
+        return;
+      }
+
+      const lower = e.key.toLowerCase();
+      if (e.shiftKey) {
+        if (lower === 'x') {
+          sim.cancelHandcraftQueue();
+          ui.render();
+        } else if (lower === 'r') {
+          sim.cancelActiveResearch();
+          ui.render();
+        }
+        return;
+      }
+
+      if (ui.activeTab === 'factory' && subTabKeys[lower]) {
+        ui.switchFactorySubTab(subTabKeys[lower]);
+        return;
+      }
+      if (lower === 'm') {
+        ui.cycleBuyMultiplier();
+      } else if (lower === 'g') {
+        sim.toggleSmartCraft(!sim.state.smartCraftOnBuild);
+        ui.render();
+      } else if (lower === 'h') {
+        ui.toggleShowHidden();
       }
     });
 

@@ -24,6 +24,9 @@
       <span id="top-evo" class="fp-stat kg-mono hidden">
         Evo: <span id="top-evo-val" class="text-amber">0.00%</span>
       </span>
+      <span id="top-rockets" class="fp-stat kg-mono hidden">
+        Rockets: <span id="top-rockets-val" class="text-blue">0</span>
+      </span>
       <span id="top-low-fuel" class="kg-mono text-amber hidden">[BURNERS OUT OF COAL]</span>
       <span id="top-damaged" class="kg-mono text-red hidden">
         [BELTS DAMAGED -25% — <button id="btn-top-repair" type="button" class="kg-link text-red">Repair 15 Iron</button>]
@@ -43,6 +46,7 @@
       <button id="btn-save" type="button" class="kg-link">save</button>
       <button id="btn-export" type="button" class="kg-link">export</button>
       <button id="btn-wipe" type="button" class="kg-link text-red">wipe</button>
+      <button id="btn-hotkeys" type="button" class="kg-link" title="Keyboard shortcuts (?)">?</button>
     </div>
   </header>
 
@@ -111,7 +115,7 @@
             <button type="button" data-fcat="extract" class="fp-subtab">Extraction</button>
             <button type="button" data-fcat="smelt" class="fp-subtab">Smelting</button>
             <button type="button" data-fcat="craft" class="fp-subtab">Crafting</button>
-            <button type="button" data-fcat="power" class="fp-subtab">Power</button>
+            <button type="button" data-fcat="power" class="fp-subtab">Power &amp; Storage</button>
           </div>
           <div id="buildings-grid" class="fp-btn-grid"></div>
         </div>
@@ -119,9 +123,6 @@
 
       <!-- TAB 2: HANDCRAFT -->
       <section id="view-handcraft" class="fp-view hidden">
-        <div class="text-muted" style="font-size: 12px;">
-          Assemble intermediate components by hand. Queued crafts run sequentially using your Engineer's crafting speed.
-        </div>
         <div id="pocket-craft-grid" class="fp-btn-grid"></div>
       </section>
 
@@ -237,7 +238,7 @@
       </div>
 
       <div class="fp-col-foot">
-        <span>Hover any button for exact Factorio recipes &amp; rates.</span>
+        <span>Click a resource to set reserve. Hover for rates &amp; recipes.</span>
       </div>
     </aside>
 

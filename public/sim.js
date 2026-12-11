@@ -32,7 +32,15 @@
     busMaxSpeedBonus: 0.60,
     largeQueueCraftThreshold: 25,
     largeQueueSecThreshold: 20,
-    lowOreWarnThreshold: 1500
+    lowOreWarnThreshold: 1500,
+    baseStorageCap: {
+      raw: 1200,
+      plate: 1200,
+      inter: 1000,
+      mil: 600,
+      sci: 800
+    },
+    crudeOilBaseCap: 3000
   };
 
   const BUS_CHANNELS = [
@@ -82,7 +90,8 @@
   }
 
   const FUEL_KJ = {
-    coal: 4000
+    coal: 4000,
+    uraniumFuelCell: 4000000
   };
 
   // =========================================================================
@@ -94,6 +103,7 @@
     coal:          { name: 'Coal',             cat: 'raw' },
     stone:         { name: 'Stone',            cat: 'raw' },
     crudeOil:      { name: 'Crude Oil',        cat: 'raw' },
+    uraniumOre:    { name: 'Uranium Ore',      cat: 'raw' },
 
     ironPlate:     { name: 'Iron Plate',       cat: 'plate' },
     copperPlate:   { name: 'Copper Plate',     cat: 'plate' },
@@ -111,6 +121,7 @@
     engineUnit:    { name: 'Engine Unit',      cat: 'inter' },
     blueCircuit:   { name: 'Blue Circuit',     cat: 'inter' },
     lds:           { name: 'Low Density Str.', cat: 'inter' },
+    uraniumFuelCell: { name: 'Uranium Fuel Cell', cat: 'inter' },
 
     firearmMag:    { name: 'Firearm Mag',      cat: 'mil' },
     piercingMag:   { name: 'Piercing Mag',     cat: 'mil' },
@@ -140,6 +151,7 @@
     engineUnit:    { ticks: 600,  in: { steelPlate: 1, ironGear: 1, pipe: 2 },         out: { engineUnit: 1 } },
     blueCircuit:   { ticks: 600,  in: { greenCircuit: 20, redCircuit: 2 },             out: { blueCircuit: 1 } },
     lds:           { ticks: 900,  in: { copperPlate: 20, steelPlate: 2, plasticBar: 5 }, out: { lds: 1 } },
+    uraniumFuelCell: { ticks: 240, in: { uraniumOre: 2, ironPlate: 1 },                out: { uraniumFuelCell: 1 } },
 
     firearmMag:    { ticks: 60,   in: { ironPlate: 4 },                                out: { firearmMag: 1 } },
     piercingMag:   { ticks: 180,  in: { firearmMag: 1, steelPlate: 1, copperPlate: 5 }, out: { piercingMag: 1 } },
@@ -436,7 +448,7 @@
     },
     assemblerGear2: {
       name: 'Assembler 2 (Iron Gear)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Iron Gears at 0.75 speed. Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTech: 'automation2',
@@ -444,7 +456,7 @@
     },
     assemblerPipe2: {
       name: 'Assembler 2 (Pipe)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Pipes at 0.75 speed. Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTech: 'automation2',
@@ -452,7 +464,7 @@
     },
     assemblerCable2: {
       name: 'Assembler 2 (Copper Cable)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Copper Cables at 0.75 speed. Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'electronics'],
@@ -460,7 +472,7 @@
     },
     assemblerCircuit2: {
       name: 'Assembler 2 (Green Circuit)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Green Circuits at 0.75 speed. Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'electronics'],
@@ -468,7 +480,7 @@
     },
     assemblerRedSci2: {
       name: 'Assembler 2 (Red Science)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Red Science Packs at 0.75 speed. Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTech: 'automation2',
@@ -476,7 +488,7 @@
     },
     assemblerGreenSci2: {
       name: 'Assembler 2 (Green Science)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Green Science Packs at 0.75 speed. Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'logisticScience'],
@@ -514,6 +526,14 @@
       reqTech: 'electronics',
       role: 'edrill', ore: 'stone', ratePerSec: 0.50, kwDraw: 90, pollutionPerMin: 10
     },
+    electricUraniumDrill: {
+      name: 'Electric Drill (Uranium)',
+      tab: 'factory', cat: 'extract',
+      desc: 'Mines 0.50 Uranium Ore/s for nuclear power. Draws 90 kW.',
+      cost: { ironPlate: 10, ironGear: 5, greenCircuit: 3 },
+      reqTech: 'nuclearPower',
+      role: 'edrill', ore: 'uraniumOre', ratePerSec: 0.50, kwDraw: 90, pollutionPerMin: 10
+    },
     pumpjack: {
       name: 'Pumpjack',
       tab: 'factory', cat: 'extract',
@@ -546,9 +566,17 @@
       reqTech: 'battery',
       role: 'crafter', recipe: 'battery', speedMilli: 1000, kwDraw: 210, pollutionPerMin: 4
     },
+    centrifuge: {
+      name: 'Centrifuge (Fuel Cell)',
+      tab: 'factory', cat: 'craft',
+      desc: 'Enriches 2 Uranium Ore + 1 Iron Plate -> Uranium Fuel Cell. Draws 350 kW.',
+      cost: { steelPlate: 20, ironGear: 20, greenCircuit: 20, stoneBrick: 20 },
+      reqTech: 'nuclearPower',
+      role: 'crafter', recipe: 'uraniumFuelCell', speedMilli: 1000, kwDraw: 350, pollutionPerMin: 4
+    },
     assemblerRedCircuit: {
       name: 'Assembler 2 (Red Circuit)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Red Circuits (0.75 speed). Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'advancedElectronics'],
@@ -556,7 +584,7 @@
     },
     assemblerEngine: {
       name: 'Assembler 2 (Engine Unit)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Engine Units (0.75 speed). Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'engine'],
@@ -564,7 +592,7 @@
     },
     assemblerBlueSci: {
       name: 'Assembler 2 (Blue Science)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Chemical Science Packs (0.75 speed). Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'chemicalScience'],
@@ -572,7 +600,7 @@
     },
     assemblerBlueCircuit: {
       name: 'Assembler 2 (Blue Circuit)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Processing Units (0.75 speed). Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'advancedElectronics2'],
@@ -580,7 +608,7 @@
     },
     assemblerLDS: {
       name: 'Assembler 2 (Low Density Str.)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Low Density Structures (0.75 speed). Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'lowDensityStructure'],
@@ -588,7 +616,7 @@
     },
     assemblerPurpleSci: {
       name: 'Assembler 2 (Purple Science)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Production Science Packs (0.75 speed). Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'productionScience'],
@@ -596,7 +624,7 @@
     },
     assemblerYellowSci: {
       name: 'Assembler 2 (Yellow Science)',
-      tab: 'factory', cat: 'craft',
+      tab: 'factory', cat: 'craft', tier: 2,
       desc: 'Crafts Utility Science Packs (0.75 speed). Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'utilityScience'],
@@ -617,6 +645,30 @@
       cost: { steelPlate: 5, greenCircuit: 15, copperPlate: 5 },
       reqTech: 'solarEnergy',
       role: 'solar', kwOut: 60
+    },
+    nuclearReactor: {
+      name: 'Nuclear Reactor (40 MW)',
+      tab: 'factory', cat: 'power',
+      desc: 'Clean 40,000 kW power burning Uranium Fuel Cells (0.01/s max).',
+      cost: { steelPlate: 150, stoneBrick: 150, redCircuit: 100, copperPlate: 150 },
+      reqTech: 'nuclearPower',
+      role: 'nuclear', kwOut: 40000
+    },
+    ironChest: {
+      name: 'Iron Storage Chest',
+      tab: 'factory', cat: 'power',
+      desc: 'Expands max storage capacity (+1,000 items / +2,000 oil per chest).',
+      cost: { ironPlate: 8 },
+      unlockFn: (st) => (st.resources.ironPlate || 0) >= 4 || (st.buildings.ironChest || 0) > 0,
+      role: 'storage', capBonus: 1000
+    },
+    steelWarehouse: {
+      name: 'Steel Warehouse',
+      tab: 'factory', cat: 'power',
+      desc: 'Bulk logistics storage (+5,000 items / +10,000 oil per warehouse).',
+      cost: { steelPlate: 20, stoneBrick: 20 },
+      reqTech: 'steelProcessing',
+      role: 'storage', capBonus: 5000
     },
     radar: {
       name: 'Radar',
@@ -644,7 +696,7 @@
     },
     assemblerAmmo2: {
       name: 'Assembler 2 (Firearm Mag)',
-      tab: 'defense',
+      tab: 'defense', tier: 2,
       desc: 'Crafts Firearm Magazines at 0.75 speed. Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'military'],
@@ -652,7 +704,7 @@
     },
     assemblerPiercingAmmo: {
       name: 'Assembler 2 (Piercing Mag)',
-      tab: 'defense',
+      tab: 'defense', tier: 2,
       desc: 'Crafts Piercing Mags (2x turret damage). Draws 150 kW.',
       cost: { steelPlate: 2, ironGear: 5, greenCircuit: 3 },
       reqTechs: ['automation2', 'military2'],
@@ -687,7 +739,7 @@
     },
     logistics: {
       name: 'Logistics',
-      desc: 'Unlocks Logistics insights and main bus expansion.',
+      desc: 'Unlocks Logistics insights and +10% smelter & crafter speed.',
       packs: { redScience: 20 }, timeSec: 15, prereqs: []
     },
     military: {
@@ -702,8 +754,13 @@
     },
     steelProcessing: {
       name: 'Steel Processing',
-      desc: 'Unlocks Steel Plates and fast Steel Furnaces (2x speed).',
+      desc: 'Unlocks Steel Plates, Steel Furnaces (2x speed), and Steel Warehouses.',
       packs: { redScience: 50 }, timeSec: 20, prereqs: []
+    },
+    military2: {
+      name: 'Military 2',
+      desc: 'Unlocks Piercing Rounds Magazines (2x Gun Turret damage).',
+      packs: { redScience: 20, greenScience: 20 }, timeSec: 15, prereqs: ['military', 'steelProcessing']
     },
     logisticScience: {
       name: 'Logistic Science Pack',
@@ -717,7 +774,7 @@
     },
     logistics2: {
       name: 'Logistics 2',
-      desc: 'Unlocks Fast Transport Belts (30 items/s per lane).',
+      desc: 'Improves factory logistics (+15% smelter & crafter speed).',
       packs: { redScience: 150, greenScience: 150 }, timeSec: 30, prereqs: ['logistics', 'logisticScience']
     },
     engine: {
@@ -750,6 +807,11 @@
       desc: 'Unlocks Sulfur production from Crude Oil.',
       packs: { redScience: 150, greenScience: 150 }, timeSec: 30, prereqs: ['oilProcessing']
     },
+    battery: {
+      name: 'Battery',
+      desc: 'Unlocks Batteries for Laser Turrets and Utility Science.',
+      packs: { redScience: 150, greenScience: 150 }, timeSec: 30, prereqs: ['sulfurProcessing']
+    },
     advancedElectronics: {
       name: 'Advanced Electronics',
       desc: 'Unlocks Red Circuits (Advanced Circuits).',
@@ -760,14 +822,24 @@
       desc: 'Unlocks Blue Science automation and infinite research.',
       packs: { redScience: 250, greenScience: 250 }, timeSec: 30, prereqs: ['advancedElectronics', 'engine', 'sulfurProcessing']
     },
+    advancedMaterialProcessing2: {
+      name: 'Advanced Material Processing 2',
+      desc: 'Unlocks Electric Furnaces (2x speed, zero coal burn).',
+      packs: { redScience: 250, greenScience: 250, blueScience: 150 }, timeSec: 30, prereqs: ['steelProcessing', 'chemicalScience']
+    },
+    nuclearPower: {
+      name: 'Nuclear Power',
+      desc: 'Unlocks Uranium Mining, Centrifuges, and 40 MW Nuclear Reactors.',
+      packs: { redScience: 300, greenScience: 300, blueScience: 250 }, timeSec: 35, prereqs: ['chemicalScience', 'advancedElectronics']
+    },
     laserTurrets: {
       name: 'Laser Turrets',
       desc: 'Unlocks high-damage Laser Turrets.',
-      packs: { redScience: 200, greenScience: 200, blueScience: 100 }, timeSec: 30, prereqs: ['military', 'chemicalScience']
+      packs: { redScience: 200, greenScience: 200, blueScience: 100 }, timeSec: 30, prereqs: ['military', 'chemicalScience', 'battery']
     },
     logistics3: {
       name: 'Logistics 3',
-      desc: 'Unlocks Express Transport Belts (45 items/s per lane).',
+      desc: 'Improves factory logistics (+20% smelter & crafter speed).',
       packs: { redScience: 300, greenScience: 300, blueScience: 200 }, timeSec: 30, prereqs: ['logistics2', 'chemicalScience']
     },
     advancedElectronics2: {
@@ -785,10 +857,20 @@
       desc: 'Unlocks Purple Science automation.',
       packs: { redScience: 400, greenScience: 400, blueScience: 300 }, timeSec: 45, prereqs: ['advancedElectronics2']
     },
+    automation3: {
+      name: 'Automation 3',
+      desc: 'Upgrades all Assembler 2 machines to Tier 3 speed (0.75 -> 1.25x).',
+      packs: { redScience: 150, greenScience: 150, blueScience: 150, purpleScience: 150 }, timeSec: 45, prereqs: ['automation2', 'productionScience']
+    },
     utilityScience: {
       name: 'Utility Science Pack',
       desc: 'Unlocks Yellow Science automation.',
-      packs: { redScience: 400, greenScience: 400, blueScience: 300 }, timeSec: 45, prereqs: ['advancedElectronics2', 'lowDensityStructure']
+      packs: { redScience: 400, greenScience: 400, blueScience: 300 }, timeSec: 45, prereqs: ['advancedElectronics2', 'lowDensityStructure', 'battery']
+    },
+    rocketSilo: {
+      name: 'Rocket Silo',
+      desc: 'Unlocks the Rocket Silo to launch satellites & win Base Game.',
+      packs: { redScience: 600, greenScience: 600, blueScience: 600, purpleScience: 600, yellowScience: 600 }, timeSec: 60, prereqs: ['utilityScience', 'productionScience', 'lowDensityStructure']
     }
   };
 
@@ -878,9 +960,11 @@
           ironOre: 35000,
           copperOre: 28000,
           coal: 30000,
-          stone: 20000
+          stone: 20000,
+          uraniumOre: 8000
         },
         lowOreWarned: {},
+        minReserve: {},
         buildings: {},
         activeBuildings: {},
         hiddenBuildings: {},
@@ -889,11 +973,13 @@
         crafterLoaded: {},
         boilerFuelKJ: 0,
         burnerFuelKJ: 0,
+        reactorFuelKJ: 0,
         beltTier: 0,
         busLanes: 1,
         busAlloc: { ore: 1 },
         sectorRadius: 0,
         radarScanProgress: 0,
+        rocketsLaunched: 0,
         tech: {},
         techProgress: {},
         infiniteTech: {},
@@ -923,6 +1009,7 @@
         discovered: { ...base.discovered, ...(parsed.discovered || {}) },
         patches: { ...base.patches, ...(parsed.patches || {}) },
         lowOreWarned: { ...base.lowOreWarned, ...(parsed.lowOreWarned || {}) },
+        minReserve: { ...(parsed.minReserve || {}) },
         buildings: { ...base.buildings, ...(parsed.buildings || {}) },
         activeBuildings: { ...(parsed.activeBuildings || {}) },
         hiddenBuildings: { ...(parsed.hiddenBuildings || {}) },
@@ -1027,15 +1114,47 @@
       }
     }
 
-    addResource(resKey, amt) {
+    getStorageCap(resKey) {
+      const def = RESOURCE_DEFS[resKey];
+      const st = this.state;
+      const chests = st.buildings.ironChest || 0;
+      const warehouses = st.buildings.steelWarehouse || 0;
+      if (resKey === 'crudeOil') {
+        return SIM_CONFIG.crudeOilBaseCap + chests * 2000 + warehouses * 10000;
+      }
+      const cat = def ? def.cat : 'inter';
+      const base = SIM_CONFIG.baseStorageCap[cat] || 1000;
+      return base + chests * 1000 + warehouses * 5000;
+    }
+
+    isStorageFull(resKey) {
+      return (this.state.resources[resKey] || 0) >= this.getStorageCap(resKey) - 1e-6;
+    }
+
+    addResource(resKey, amt, allowOverCap = false) {
       if (amt <= 0) return;
       this.discover(resKey);
-      this.state.resources[resKey] = (this.state.resources[resKey] || 0) + amt;
+      const prev = this.state.resources[resKey] || 0;
+      if (allowOverCap) {
+        this.state.resources[resKey] = prev + amt;
+        return;
+      }
+      const cap = this.getStorageCap(resKey);
+      this.state.resources[resKey] = Math.max(prev, Math.min(cap, prev + amt));
     }
 
     canAfford(costObj, mult = 1) {
       for (const [k, v] of Object.entries(costObj)) {
         if ((this.state.resources[k] || 0) < v * mult) return false;
+      }
+      return true;
+    }
+
+    canAffordProduction(costObj) {
+      const st = this.state;
+      for (const [k, v] of Object.entries(costObj)) {
+        const resMin = st.minReserve[k] || 0;
+        if ((st.resources[k] || 0) < v + resMin) return false;
       }
       return true;
     }
@@ -1334,6 +1453,18 @@
       return active === undefined ? owned : Math.max(0, Math.min(owned, active));
     }
 
+    getCrafterSpeedMult(def) {
+      const st = this.state;
+      let mult = 1;
+      if (st.tech.logistics) mult += 0.10;
+      if (st.tech.logistics2) mult += 0.15;
+      if (st.tech.logistics3) mult += 0.20;
+      if (def.tier === 2 && st.tech.automation3) {
+        mult *= 1.25 / 0.75; // Automation 3 upgrades Assembler 2 speed from 0.75 to 1.25
+      }
+      return mult;
+    }
+
     getBuildingRates(bKey) {
       const def = BUILDING_DEFS[bKey];
       if (!def) return null;
@@ -1366,7 +1497,8 @@
 
       if (def.role === 'smelter' || def.role === 'crafter') {
         const rec = RECIPES[def.recipe];
-        const cycleSec = rec.ticks / (SIM_CONFIG.tps * (def.speedMilli / 1000));
+        const effSpeed = (def.speedMilli / 1000) * this.getCrafterSpeedMult(def);
+        const cycleSec = rec.ticks / (SIM_CONFIG.tps * effSpeed);
         const outputs = Object.entries(rec.out).map(([key, qty]) => ({ key, perSec: qty / cycleSec }));
         const inputs = Object.entries(rec.in).map(([key, qty]) => ({ key, perSec: qty / cycleSec }));
         if (def.fuelKW) {
@@ -1375,14 +1507,19 @@
         return { active, cycleSec, outputs, inputs };
       }
 
-      if (def.role === 'power') {
+      if (def.role === 'power' || def.role === 'nuclear') {
+        const fuelKey = def.role === 'nuclear' ? 'uraniumFuelCell' : 'coal';
         return {
           active,
           cycleSec: null,
           outputs: [],
-          inputs: [{ key: 'coal', perSec: def.kwOut / FUEL_KJ.coal }],
+          inputs: [{ key: fuelKey, perSec: def.kwOut / FUEL_KJ[fuelKey] }],
           kwOut: def.kwOut
         };
+      }
+
+      if (def.role === 'storage') {
+        return { active, cycleSec: null, outputs: [], inputs: [], capBonus: def.capBonus };
       }
 
       return { active, cycleSec: null, outputs: [], inputs: [] };
@@ -1397,23 +1534,43 @@
       if (active === 0) return { text: 'off', tone: 'muted' };
 
       const tel = this.telemetry;
-      if ((def.role === 'drill' || def.role === 'edrill') && (st.patches[def.ore] || 0) <= 0) {
-        return { text: 'depleted 20%', tone: 'amber' };
+      if ((def.role === 'drill' || def.role === 'edrill') && this.isStorageFull(def.ore)) {
+        return { text: 'full', tone: 'muted' };
       }
-      if ((def.role === 'drill' || def.role === 'smelter') && tel.hasBurners && tel.burnerSat < 0.05) {
+      if (def.role === 'oil' && this.isStorageFull('crudeOil')) {
+        return { text: 'full', tone: 'muted' };
+      }
+      if ((def.role === 'drill' || def.role === 'edrill') && (st.patches[def.ore] || 0) <= 0) {
+        return { text: '20% ore', tone: 'amber' };
+      }
+      if ((def.role === 'drill' || def.role === 'smelter') && def.fuelKW && tel.hasBurners && tel.burnerSat < 0.05) {
         return { text: 'no fuel', tone: 'amber' };
       }
       if (def.role === 'power' && tel.kwDemand > 0 && (st.boilerFuelKJ || 0) <= 0 && (st.resources.coal || 0) < 1) {
         return { text: 'no fuel', tone: 'amber' };
       }
+      if (def.role === 'nuclear' && tel.kwDemand > 0 && (st.reactorFuelKJ || 0) <= 0 && (st.resources.uraniumFuelCell || 0) < 1) {
+        return { text: 'no cell', tone: 'amber' };
+      }
       if (def.kwDraw && tel.powerSat < 0.99) {
-        return { text: 'low power', tone: 'red' };
+        return { text: 'low pwr', tone: 'red' };
       }
       if (def.role === 'lab' && st.activeResearch && tel.researchStalled) {
-        return { text: 'no packs', tone: 'amber' };
+        return { text: 'no pack', tone: 'amber' };
       }
-      if ((def.role === 'smelter' || def.role === 'crafter') && !st.crafterLoaded[bKey] && !this.canAfford(RECIPES[def.recipe].in, 1)) {
-        return { text: 'x', tone: 'amber' };
+      if (def.role === 'smelter' || def.role === 'crafter') {
+        const rec = RECIPES[def.recipe];
+        if (!st.crafterLoaded[bKey]) {
+          if (Object.keys(rec.out).every(k => this.isStorageFull(k))) {
+            return { text: 'full', tone: 'muted' };
+          }
+          if (!this.canAfford(rec.in, 1)) {
+            return { text: 'no input', tone: 'amber' };
+          }
+          if (!this.canAffordProduction(rec.in)) {
+            return { text: 'reserve', tone: 'amber' };
+          }
+        }
       }
       return null;
     }
@@ -1445,7 +1602,7 @@
       const totalMachines = Object.values(st.buildings).reduce((a, b) => a + b, 0);
       return {
         totalMachines,
-        hasPower: (st.buildings.steamPowerUnit || 0) > 0 || (st.buildings.solarPanel || 0) > 0 || this.telemetry.kwDemand > 0,
+        hasPower: (st.buildings.steamPowerUnit || 0) > 0 || (st.buildings.solarPanel || 0) > 0 || (st.buildings.nuclearReactor || 0) > 0 || this.telemetry.kwDemand > 0,
         showHandcraftTab: !!st.discovered.ironPlate,
         showScienceTab: (st.buildings.lab || 0) > 0 || Object.keys(st.tech).length > 0,
         showLogisticsTab: totalMachines >= 3 || !!st.tech.logistics,
@@ -1455,7 +1612,8 @@
         showSpm: (st.buildings.lab || 0) > 0,
         showControls: !!st.discovered.ironPlate,
         showQtyBar: totalMachines >= 2,
-        showInfiniteTech: !!st.tech.chemicalScience
+        showInfiniteTech: !!st.tech.chemicalScience,
+        showRockets: (st.buildings.rocketSilo || 0) > 0 || (st.rocketsLaunched || 0) > 0
       };
     }
 
@@ -1540,16 +1698,16 @@
       for (const item of st.handcraftQueue) {
         if (item.isTargetCraft && item.escrow) {
           for (const [k, v] of Object.entries(item.escrow)) {
-            this.addResource(k, v);
+            this.addResource(k, v, true);
           }
         } else if (item.recipe && RECIPES[item.recipe]) {
           for (const [k, v] of Object.entries(RECIPES[item.recipe].in)) {
-            this.addResource(k, v * item.count);
+            this.addResource(k, v * item.count, true);
           }
         }
         if (item.buildAfter && item.buildAfter.escrow) {
           for (const [k, v] of Object.entries(item.buildAfter.escrow)) {
-            this.addResource(k, v);
+            this.addResource(k, v, true);
           }
         }
       }
@@ -1573,6 +1731,26 @@
     toggleHideAction(actionId) {
       if (!MANUAL_ACTION_DEFS.some(m => m.id === actionId)) return false;
       this.state.hiddenActions[actionId] = !this.state.hiddenActions[actionId];
+      return true;
+    }
+
+    setBuildingActive(bKey, count) {
+      const owned = this.state.buildings[bKey] || 0;
+      if (owned <= 0) return false;
+      const next = Math.max(0, Math.min(owned, Math.round(count)));
+      if (this.getActiveBuildingCount(bKey) === next) return false;
+      this.state.activeBuildings[bKey] = next;
+      return true;
+    }
+
+    setMinReserve(resKey, amount) {
+      if (!RESOURCE_DEFS[resKey]) return false;
+      const val = Math.max(0, Math.floor(Number(amount) || 0));
+      if (val <= 0) {
+        delete this.state.minReserve[resKey];
+      } else {
+        this.state.minReserve[resKey] = val;
+      }
       return true;
     }
 
@@ -1937,14 +2115,15 @@
       }
     }
 
-    _consumeFuelBuffer(bufferKey, neededKJ) {
+    _consumeFuelBuffer(bufferKey, neededKJ, fuelResKey = 'coal') {
       const st = this.state;
       let burnedKJ = 0;
       let sat = 1;
+      const unitKJ = FUEL_KJ[fuelResKey] || FUEL_KJ.coal;
 
-      while (st[bufferKey] < neededKJ && (st.resources.coal || 0) >= 1) {
-        st.resources.coal -= 1;
-        st[bufferKey] += FUEL_KJ.coal;
+      while (st[bufferKey] < neededKJ && (st.resources[fuelResKey] || 0) >= 1) {
+        st.resources[fuelResKey] -= 1;
+        st[bufferKey] += unitKJ;
       }
 
       if (st[bufferKey] >= neededKJ) {
@@ -1980,11 +2159,25 @@
       let burnerSat = 1;
       let coalBurnedKJ = 0;
       if (burnerFuelNeededKJ > 0) {
-        const res = this._consumeFuelBuffer('burnerFuelKJ', burnerFuelNeededKJ);
+        const res = this._consumeFuelBuffer('burnerFuelKJ', burnerFuelNeededKJ, 'coal');
         burnerSat = res.sat;
         coalBurnedKJ += res.burnedKJ;
         if (res.burnedKJ > 0) {
           this._recordFlow('cons', 'coal', 'Burner Drills & Furnaces', res.burnedKJ / FUEL_KJ.coal);
+        }
+      }
+
+      // Nuclear Reactors run cleanly ahead of coal boilers
+      const reactorCount = this.getActiveBuildingCount('nuclearReactor');
+      const afterSolarDemandKW = Math.max(0, kwDemand - kwProduced);
+      const maxNuclearKW = reactorCount * (BUILDING_DEFS.nuclearReactor.kwOut || 40000);
+      const targetNuclearKW = Math.min(maxNuclearKW, afterSolarDemandKW);
+      const reactorFuelNeededKJ = targetNuclearKW / tps;
+      if (reactorFuelNeededKJ > 0) {
+        const res = this._consumeFuelBuffer('reactorFuelKJ', reactorFuelNeededKJ, 'uraniumFuelCell');
+        kwProduced += targetNuclearKW * res.sat;
+        if (res.burnedKJ > 0) {
+          this._recordFlow('cons', 'uraniumFuelCell', 'Nuclear Reactors', res.burnedKJ / FUEL_KJ.uraniumFuelCell);
         }
       }
 
@@ -1995,7 +2188,7 @@
       const boilerFuelNeededKJ = targetSteamKW / tps;
 
       if (boilerFuelNeededKJ > 0) {
-        const res = this._consumeFuelBuffer('boilerFuelKJ', boilerFuelNeededKJ);
+        const res = this._consumeFuelBuffer('boilerFuelKJ', boilerFuelNeededKJ, 'coal');
         coalBurnedKJ += res.burnedKJ;
         kwProduced += targetSteamKW * res.sat;
         if (res.burnedKJ > 0) {
@@ -2019,6 +2212,7 @@
         if (count <= 0) continue;
 
         if (def.role === 'drill' || def.role === 'edrill') {
+          if (this.isStorageFull(def.ore)) continue;
           const sat = def.role === 'drill' ? burnerSat : powerSat;
           const availPatch = st.patches[def.ore] || 0;
           const baseExtract = count * (def.ratePerSec / tps) * sat * trainMult;
@@ -2047,19 +2241,23 @@
             this._recordFlow('prod', def.ore, def.name, yielded);
           }
         } else if (def.role === 'oil') {
+          if (this.isStorageFull('crudeOil')) continue;
           const yielded = count * (def.ratePerSec / tps) * powerSat * miningProdMult;
           this.addResource('crudeOil', yielded);
           this._recordFlow('prod', 'crudeOil', def.name, yielded);
         } else if (def.role === 'smelter' || def.role === 'crafter') {
           const rec = RECIPES[def.recipe];
           const sat = def.role === 'smelter' ? burnerSat : powerSat;
-          const bDamageMult = def.recipe === 'firearmMag' ? 1 : damageMult;
+          const bDamageMult = (def.recipe === 'firearmMag' || def.recipe === 'piercingMag') ? 1 : damageMult;
+          const speedMult = this.getCrafterSpeedMult(def);
 
-          const effectiveSpeed = Math.round(def.speedMilli * count * sat * bDamageMult);
+          const effectiveSpeed = Math.round(def.speedMilli * count * sat * bDamageMult * speedMult);
           if (effectiveSpeed <= 0) continue;
 
+          const allOutputsFull = Object.keys(rec.out).every(k => this.isStorageFull(k));
           if (!st.crafterLoaded[bKey]) {
-            if (!this.canAfford(rec.in, 1)) continue;
+            if (allOutputsFull) continue;
+            if (!this.canAffordProduction(rec.in)) continue;
             this.spendCost(rec.in, 1);
             st.crafterLoaded[bKey] = true;
           }
@@ -2075,11 +2273,19 @@
             for (const [outK, outV] of Object.entries(rec.out)) {
               this.addResource(outK, outV);
             }
+            if (def.recipe === 'spaceScience') {
+              st.rocketsLaunched = (st.rocketsLaunched || 0) + 1;
+              this.addLog(
+                `Rocket #${st.rocketsLaunched} launched! +500 Space Science generated.`,
+                'tech'
+              );
+            }
             st.crafterLoaded[bKey] = false;
             completed++;
             safety++;
             if (st.crafterProgress[bKey] > 0) {
-              if (this.canAfford(rec.in, 1)) {
+              const outNowFull = Object.keys(rec.out).every(k => this.isStorageFull(k));
+              if (!outNowFull && this.canAffordProduction(rec.in)) {
                 this.spendCost(rec.in, 1);
                 st.crafterLoaded[bKey] = true;
               } else {
@@ -2128,7 +2334,9 @@
         st.radarScanProgress -= areaCost;
         st.sectorRadius += 1;
         const growth = Math.pow(1 + st.sectorRadius / 4, 1.5);
-        const ores = ['ironOre', 'copperOre', 'coal', 'stone'];
+        const ores = st.tech.nuclearPower
+          ? ['ironOre', 'copperOre', 'coal', 'stone', 'uraniumOre']
+          : ['ironOre', 'copperOre', 'coal', 'stone'];
 
         // Prioritize the lowest ore patch if any reserve is under 3,000
         let foundOre = ores[st.sectorRadius % ores.length];
@@ -2245,14 +2453,35 @@
           const physMult = 1 + 0.15 * (st.infiniteTech.physDamage || 0);
           const turrets = this.getActiveBuildingCount('gunTurret');
           const lasers = this.getActiveBuildingCount('laserTurret');
-          const ammoAvail = st.resources.firearmMag || 0;
-          const ammoNeeded = Math.min(turrets * 5, Math.ceil(waveStrength / (12 * physMult)));
-          const ammoUsed = Math.min(ammoAvail, ammoNeeded);
-          if (ammoUsed > 0) st.resources.firearmMag -= ammoUsed;
 
-          const defensePower = ammoUsed * 12 * physMult + lasers * 45 * powerSat;
+          let shotBudget = turrets * 5;
+          let piercingUsed = 0;
+          let firearmUsed = 0;
+          let defensePower = lasers * 45 * powerSat;
+
+          const piercAvail = Math.floor(st.resources.piercingMag || 0);
+          if (shotBudget > 0 && piercAvail > 0 && defensePower < waveStrength) {
+            const needPierc = Math.ceil((waveStrength - defensePower) / (24 * physMult));
+            piercingUsed = Math.min(shotBudget, piercAvail, needPierc);
+            st.resources.piercingMag -= piercingUsed;
+            shotBudget -= piercingUsed;
+            defensePower += piercingUsed * 24 * physMult;
+          }
+
+          const fireAvail = Math.floor(st.resources.firearmMag || 0);
+          if (shotBudget > 0 && fireAvail > 0 && defensePower < waveStrength) {
+            const needFire = Math.ceil((waveStrength - defensePower) / (12 * physMult));
+            firearmUsed = Math.min(shotBudget, fireAvail, needFire);
+            st.resources.firearmMag -= firearmUsed;
+            defensePower += firearmUsed * 12 * physMult;
+          }
+
           if (defensePower >= waveStrength) {
-            this.addLog(`Biter attack repelled (${ammoUsed} firearm mags expended).`, 'info');
+            const parts = [];
+            if (piercingUsed > 0) parts.push(`${piercingUsed} piercing`);
+            if (firearmUsed > 0) parts.push(`${firearmUsed} firearm`);
+            const ammoText = parts.length > 0 ? ` (${parts.join(', ')} mags expended)` : ' (laser perimeter)';
+            this.addLog(`Biter attack repelled${ammoText}.`, 'info');
           } else {
             if (!st.damaged) {
               st.damaged = true;

@@ -51,8 +51,8 @@
     _collectElements() {
       const ids = [
         'top-power', 'top-power-val', 'top-coal-burn', 'top-coal-val',
-        'top-evo', 'top-evo-val', 'top-low-fuel', 'top-damaged', 'btn-top-repair',
-        'speed-controls', 'btn-save', 'btn-export', 'btn-wipe',
+        'top-evo', 'top-evo-val', 'top-rockets', 'top-rockets-val', 'top-low-fuel', 'top-damaged', 'btn-top-repair',
+        'speed-controls', 'btn-save', 'btn-export', 'btn-wipe', 'btn-hotkeys',
         'bus-indicator', 'resource-ledger', 'patch-section', 'patch-ledger',
         'save-status', 'spm-status',
         'main-tabs', 'tab-factory', 'tab-handcraft', 'tab-science', 'tab-logistics', 'tab-defense',
@@ -95,6 +95,7 @@
       });
       this._el['btn-export'].addEventListener('click', () => this.openExportModal());
       this._el['btn-wipe'].addEventListener('click', () => this.openResetModal());
+      this._el['btn-hotkeys'].addEventListener('click', () => this.openHotkeysModal());
       this._el['btn-top-repair'].addEventListener('click', () => this._act(() => this.sim.repairFactory()));
       this._el['btn-defense-repair'].addEventListener('click', () => this._act(() => this.sim.repairFactory()));
 
@@ -119,11 +120,7 @@
       this._el['factory-subtabs'].addEventListener('click', (e) => {
         const btn = e.target.closest('[data-fcat]');
         if (!btn) return;
-        this.factorySubTab = btn.dataset.fcat;
-        for (const el of this._el['factory-subtabs'].querySelectorAll('[data-fcat]')) {
-          el.classList.toggle('fp-subtab-active', el.dataset.fcat === this.factorySubTab);
-        }
-        this.render();
+        this.switchFactorySubTab(btn.dataset.fcat);
       });
 
       this._el['qty-bar'].addEventListener('click', (e) => {
@@ -188,6 +185,30 @@
         this._el[`view-${t}`].classList.toggle('hidden', t !== tab);
       }
       this.render();
+    }
+
+    switchFactorySubTab(cat) {
+      this.factorySubTab = cat;
+      for (const el of this._el['factory-subtabs'].querySelectorAll('[data-fcat]')) {
+        el.classList.toggle('fp-subtab-active', el.dataset.fcat === cat);
+      }
+      this.render();
+    }
+
+    cycleBuyMultiplier() {
+      const order = [1, 5, 10, 'max'];
+      const next = order[(order.indexOf(this.buyMultiplier) + 1) % order.length];
+      this.setBuyMultiplier(next);
+    }
+
+    toggleShowHidden() {
+      if (this._el['show-hidden-wrap'].classList.contains('hidden')) return;
+      this.showHidden = !this.showHidden;
+      this.render();
+    }
+
+    isModalOpen() {
+      return !this._el['modal-backdrop'].classList.contains('hidden');
     }
 
     setSpeedActive(spd) {
@@ -315,6 +336,11 @@
         this._setText(this._el['top-evo-val'], `${(st.evolution * 100).toFixed(2)}%`);
       }
 
+      this._setHidden(this._el['top-rockets'], !unlocks.showRockets);
+      if (unlocks.showRockets) {
+        this._setText(this._el['top-rockets-val'], st.rocketsLaunched || 0);
+      }
+
       this._setHidden(this._el['top-low-fuel'], !(tel.hasBurners && tel.burnerSat < 0.05));
       this._setHidden(this._el['top-damaged'], !st.damaged);
     }
@@ -326,11 +352,24 @@
       this._setHidden(this._el['tab-defense'], !unlocks.showDefenseTab);
     }
 
+    _fmtCompact(n) {
+      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+      if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+      return `${Math.floor(n)}`;
+    }
+
     _renderLeftSidebar(st, tel, unlocks) {
       const { RESOURCE_DEFS } = this.simApi;
       const visibleRes = Object.keys(RESOURCE_DEFS)
         .filter(k => st.discovered[k])
-        .map(k => ({ key: k, name: RESOURCE_DEFS[k].name, val: st.resources[k] || 0, rate: tel.rates[k] || 0 }));
+        .map(k => ({
+          key: k,
+          name: RESOURCE_DEFS[k].name,
+          val: st.resources[k] || 0,
+          cap: this.sim.getStorageCap(k),
+          reserve: st.minReserve[k] || 0,
+          rate: tel.rates[k] || 0
+        }));
 
       this._reconcileList(
         this._el['resource-ledger'],
@@ -342,7 +381,6 @@
           el.setAttribute('data-tt', '1');
           const nameEl = document.createElement('span');
           nameEl.className = 'fp-ledger-name';
-          nameEl.textContent = item.name;
 
           const valsEl = document.createElement('div');
           valsEl.className = 'fp-ledger-vals';
@@ -355,11 +393,15 @@
 
           valsEl.append(amtEl, rateEl);
           el.append(nameEl, valsEl);
-          return { el, amtEl, rateEl };
+          el.addEventListener('click', () => this.openResourceModal(item.key));
+          return { el, nameEl, amtEl, rateEl };
         },
         (entry, item) => {
-          const valText = item.val >= 1000 ? `${(item.val / 1000).toFixed(2)}k` : `${Math.floor(item.val)}`;
-          this._setText(entry.amtEl, valText);
+          this._setText(entry.nameEl, item.reserve > 0 ? `${item.name} [R]` : item.name);
+          this._setText(entry.amtEl, `${this._fmtCompact(item.val)}/${this._fmtCompact(item.cap)}`);
+          const isFull = item.val >= item.cap - 0.5;
+          this._setClass(entry.amtEl, 'text-amber', isFull);
+          this._setClass(entry.amtEl, 'text-bright', !isFull);
 
           const absRate = Math.abs(item.rate);
           const rateText = absRate >= 0.01 ? `${item.rate > 0 ? '+' : ''}${item.rate.toFixed(2)}/s` : '';
@@ -378,11 +420,13 @@
 
       this._setHidden(this._el['patch-section'], !unlocks.showPatches);
       if (unlocks.showPatches) {
-        const patches = Object.entries(st.patches).map(([k, amt]) => ({
-          key: k,
-          name: RESOURCE_DEFS[k]?.name || k,
-          amt
-        }));
+        const patches = Object.entries(st.patches)
+          .filter(([k]) => k !== 'uraniumOre' || st.tech.nuclearPower || st.discovered.uraniumOre)
+          .map(([k, amt]) => ({
+            key: k,
+            name: RESOURCE_DEFS[k]?.name || k,
+            amt
+          }));
         this._reconcileList(
           this._el['patch-ledger'],
           this._cache.patches,
@@ -538,54 +582,76 @@
           const leftEl = document.createElement('span');
           leftEl.className = 'fp-bld-left';
           const nameEl = document.createElement('span');
+          nameEl.className = 'fp-bld-name';
           const smartMark = document.createElement('span');
-          smartMark.className = 'text-amber';
+          smartMark.className = 'text-amber fp-no-shrink';
           smartMark.style.fontSize = '10px';
           smartMark.textContent = ' *';
           const rateEl = document.createElement('span');
-          rateEl.className = 'fp-dim-sub kg-mono';
+          rateEl.className = 'fp-dim-sub kg-mono fp-no-shrink';
           leftEl.append(nameEl, smartMark, rateEl);
 
           const countEl = document.createElement('span');
-          countEl.className = 'kg-mono text-muted';
+          countEl.className = 'kg-mono text-muted fp-no-shrink';
           btn.append(leftEl, countEl);
           btn.addEventListener('click', () => {
             const multArg = useBuyMultiplier ? this.buyMultiplier : 1;
-            const preview = this.sim.previewBuildingPurchase(item.key, multArg);
-            this._maybeConfirmQueue(preview, () => this._act(() => this.sim.buyBuilding(item.key, multArg)));
+            this._act(() => this.sim.buyBuilding(item.key, multArg));
           });
 
-          // Active counter controls (right, only shown when count > 0)
-          const controls = document.createElement('div');
-          controls.className = 'fp-bld-controls';
+          // Shaded whole-button active slider (shown when count > 0 and machine can pause)
+          const slider = document.createElement('div');
+          slider.className = 'fp-slider-btn';
+          slider.title = 'Click or drag horizontally to adjust active machines';
 
-          const btnMinus = document.createElement('button');
-          btnMinus.type = 'button';
-          btnMinus.className = 'kg-link fp-bld-adj';
-          btnMinus.textContent = '−';
-          btnMinus.title = 'Click: −1 active  |  Shift+click: pause all';
-          btnMinus.addEventListener('click', (e) => {
+          const sliderFill = document.createElement('div');
+          sliderFill.className = 'fp-slider-fill';
+          const sliderLabel = document.createElement('span');
+          sliderLabel.className = 'fp-slider-label kg-mono';
+          slider.append(sliderFill, sliderLabel);
+
+          let dragging = false;
+          let moved = false;
+          let startX = 0;
+          const applyPointerRatio = (clientX) => {
+            const ownedNow = this.sim.state.buildings[item.key] || 0;
+            if (ownedNow <= 0) return;
+            const rect = slider.getBoundingClientRect();
+            const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+            const target = Math.round(ratio * ownedNow);
+            this._act(() => this.sim.setBuildingActive(item.key, target));
+          };
+
+          slider.addEventListener('pointerdown', (e) => {
             e.stopPropagation();
-            this._act(() => this.sim.adjustBuildingActive(item.key, e.shiftKey ? -Infinity : -1));
+            dragging = true;
+            moved = false;
+            startX = e.clientX;
+            if (slider.setPointerCapture) {
+              try { slider.setPointerCapture(e.pointerId); } catch (_) {}
+            }
+            const ownedNow = this.sim.state.buildings[item.key] || 0;
+            if (ownedNow > 1) applyPointerRatio(e.clientX);
           });
 
-          const activeLabel = document.createElement('span');
-          activeLabel.className = 'kg-mono fp-bld-active-label';
-
-          const btnPlus = document.createElement('button');
-          btnPlus.type = 'button';
-          btnPlus.className = 'kg-link fp-bld-adj';
-          btnPlus.textContent = '+';
-          btnPlus.title = 'Click: +1 active  |  Shift+click: activate all';
-          btnPlus.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this._act(() => this.sim.adjustBuildingActive(item.key, e.shiftKey ? Infinity : 1));
+          slider.addEventListener('pointermove', (e) => {
+            if (!dragging) return;
+            if (Math.abs(e.clientX - startX) >= 4) moved = true;
+            const ownedNow = this.sim.state.buildings[item.key] || 0;
+            if (ownedNow > 1 || moved) applyPointerRatio(e.clientX);
           });
 
-          const statusTag = document.createElement('span');
-          statusTag.className = 'fp-status-tag';
-
-          controls.append(btnMinus, activeLabel, btnPlus, statusTag);
+          const endDrag = (e) => {
+            if (!dragging) return;
+            dragging = false;
+            const ownedNow = this.sim.state.buildings[item.key] || 0;
+            if (ownedNow === 1 && !moved) {
+              const cur = this.sim.getActiveBuildingCount(item.key);
+              this._act(() => this.sim.setBuildingActive(item.key, cur > 0 ? 0 : 1));
+            }
+          };
+          slider.addEventListener('pointerup', endDrag);
+          slider.addEventListener('pointercancel', () => { dragging = false; });
 
           const hideBtn = document.createElement('button');
           hideBtn.type = 'button';
@@ -595,9 +661,9 @@
             this._act(() => this.sim.toggleHideBuilding(item.key));
           });
 
-          row.append(btn, controls, hideBtn);
+          row.append(btn, slider, hideBtn);
 
-          return { el: row, btn, nameEl, smartMark, rateEl, countEl, controls, activeLabel, statusTag, hideBtn };
+          return { el: row, btn, nameEl, smartMark, rateEl, countEl, slider, sliderFill, sliderLabel, hideBtn };
         },
         (entry, item) => {
           this._setText(entry.nameEl, item.def.name);
@@ -609,25 +675,33 @@
           let rateLabel = '';
           if (item.rates && item.rates.outputs.length > 0) {
             const multRate = item.active > 0 ? item.active : 1;
-            rateLabel = ` · ${this._formatRateShort(item.rates.outputs[0].perSec * multRate)}`;
+            rateLabel = `· ${this._formatRateShort(item.rates.outputs[0].perSec * multRate)}`;
           } else if (item.rates && item.rates.kwOut) {
             const kw = item.rates.kwOut * (item.active > 0 ? item.active : 1);
-            rateLabel = ` · ${kw >= 1000 ? (kw / 1000).toFixed(1) + ' MW' : kw + ' kW'}`;
+            rateLabel = `· ${kw >= 1000 ? (kw / 1000).toFixed(1) + ' MW' : kw + ' kW'}`;
+          } else if (item.rates && item.rates.capBonus) {
+            rateLabel = `· +${this._fmtCompact(item.rates.capBonus)} cap`;
           }
           this._setText(entry.rateEl, rateLabel);
 
-          // Show controls only when at least 1 building owned
-          this._setHidden(entry.controls, item.count === 0);
-          if (item.count > 0) {
-            this._setText(entry.activeLabel, `${item.active}/${item.count}`);
+          const showSlider = item.count > 0 && item.def.role !== 'storage';
+          this._setHidden(entry.slider, !showSlider);
+          if (showSlider) {
+            const pct = Math.round((item.active / item.count) * 100);
+            const wStr = `${pct}%`;
+            if (entry.sliderFill.style.width !== wStr) entry.sliderFill.style.width = wStr;
 
-            if (item.status) {
-              entry.statusTag.textContent = item.status.text;
-              entry.statusTag.className = `fp-status-tag text-${item.status.tone}`;
-              this._setHidden(entry.statusTag, false);
-            } else {
-              this._setHidden(entry.statusTag, true);
-            }
+            const tone = item.status ? item.status.tone : '';
+            this._setClass(entry.slider, 'fp-slider-amber', tone === 'amber');
+            this._setClass(entry.slider, 'fp-slider-red', tone === 'red');
+            this._setClass(entry.slider, 'fp-slider-muted', tone === 'muted' || item.active === 0);
+
+            const statusStr = item.status ? ` ${item.status.text}` : '';
+            this._setText(entry.sliderLabel, `${item.active}/${item.count}${statusStr}`);
+            this._setClass(entry.sliderLabel, 'text-red', tone === 'red');
+            this._setClass(entry.sliderLabel, 'text-amber', tone === 'amber');
+            this._setClass(entry.sliderLabel, 'text-muted', tone === 'muted' || item.active === 0);
+            this._setClass(entry.sliderLabel, 'text-bright', !tone && item.active > 0);
           }
 
           this._setHidden(entry.hideBtn, !allowHide);
@@ -683,7 +757,7 @@
           const secSpan = document.createElement('span');
           secSpan.className = 'fp-dim-sub kg-mono';
           mainBtn.append(titleSpan, smartMark, secSpan);
-          mainBtn.addEventListener('click', () => this._enqueueHandcraftWithConfirm(item.key, 1));
+          mainBtn.addEventListener('click', () => this._act(() => this.sim.enqueueHandcraft(item.key, 1)));
 
           const actions = document.createElement('div');
           actions.className = 'fp-pocket-actions kg-mono';
@@ -691,15 +765,22 @@
           btn1.type = 'button';
           btn1.className = 'kg-link';
           btn1.textContent = '+1';
-          btn1.addEventListener('click', () => this._enqueueHandcraftWithConfirm(item.key, 1));
+          btn1.addEventListener('click', () => this._act(() => this.sim.enqueueHandcraft(item.key, 1)));
 
           const btn5 = document.createElement('button');
           btn5.type = 'button';
           btn5.className = 'kg-link';
           btn5.textContent = '+5';
-          btn5.addEventListener('click', () => this._enqueueHandcraftWithConfirm(item.key, 5));
+          btn5.addEventListener('click', () => this._act(() => this.sim.enqueueHandcraft(item.key, 5)));
 
-          actions.append(btn1, btn5);
+          const btn25 = document.createElement('button');
+          btn25.type = 'button';
+          btn25.className = 'kg-link';
+          btn25.textContent = '+25';
+          btn25.title = 'Click: +25  |  Shift+click: +100';
+          btn25.addEventListener('click', (e) => this._act(() => this.sim.enqueueHandcraft(item.key, e.shiftKey ? 100 : 25)));
+
+          actions.append(btn1, btn5, btn25);
           row.append(mainBtn, actions);
           return { el: row, titleSpan, smartMark, secSpan };
         },
@@ -1071,9 +1152,14 @@
     _renderResourceTooltip(ttData) {
       const bd = this.sim.getResourceBreakdown(ttData.resKey);
       const stored = this.sim.state.resources[ttData.resKey] || 0;
+      const cap = this.sim.getStorageCap(ttData.resKey);
+      const reserve = this.sim.state.minReserve[ttData.resKey] || 0;
 
       this._setText(this._el['tt-title'], ttData.name);
-      this._setText(this._el['tt-desc'], `Stored: ${stored >= 1000 ? (stored / 1000).toFixed(2) + 'k' : stored.toFixed(1)}`);
+      const storedStr = stored >= 1000 ? `${(stored / 1000).toFixed(2)}k` : stored.toFixed(1);
+      const capStr = cap >= 1000 ? `${(cap / 1000).toFixed(1)}k` : cap;
+      const resvStr = reserve > 0 ? ` · Reserve: ${reserve}` : '';
+      this._setText(this._el['tt-desc'], `Stored: ${storedStr} / ${capStr}${resvStr} (click to configure)`);
 
       const costEl = this._el['tt-costs'];
       costEl.textContent = '';
@@ -1159,53 +1245,120 @@
       this._setHidden(this._el['modal-backdrop'], false);
     }
 
-    _enqueueHandcraftWithConfirm(recipeKey, count) {
-      const preview = this.sim.previewHandcraft(recipeKey, count);
-      this._maybeConfirmQueue(preview, () => this._act(() => this.sim.enqueueHandcraft(recipeKey, count)));
-    }
+    openResourceModal(resKey) {
+      const { RESOURCE_DEFS } = this.simApi;
+      const def = RESOURCE_DEFS[resKey];
+      if (!def) return;
+      const stored = Math.floor(this.sim.state.resources[resKey] || 0);
+      const cap = this.sim.getStorageCap(resKey);
+      const curReserve = this.sim.state.minReserve[resKey] || 0;
 
-    _maybeConfirmQueue(preview, onConfirm) {
-      const { SIM_CONFIG } = this.simApi;
-      if (
-        preview &&
-        preview.ok &&
-        (preview.totalCrafts > SIM_CONFIG.largeQueueCraftThreshold || preview.totalSec > SIM_CONFIG.largeQueueSecThreshold)
-      ) {
-        this.openQueueConfirmModal(preview, onConfirm);
-        return;
-      }
-      onConfirm();
-    }
-
-    openQueueConfirmModal(preview, onConfirm) {
-      this._setText(this._el['modal-title'], 'Queue confirmation');
+      this._setText(this._el['modal-title'], `${def.name} — Storage & Reserve`);
       const body = this._el['modal-body'];
       body.textContent = '';
 
-      const p = document.createElement('p');
-      p.style.margin = '0';
-      p.textContent = `Queue ${preview.label}? This requires ${preview.totalCrafts} handcrafts (~${preview.totalSec.toFixed(0)}s).`;
-      body.appendChild(p);
+      const capRow = document.createElement('div');
+      capRow.className = 'fp-kv-row';
+      capRow.innerHTML = `<span class="fp-kv-label">Stored / Max Storage:</span><span class="kg-mono text-bright">${stored.toLocaleString()} / ${cap.toLocaleString()}</span>`;
+
+      const help = document.createElement('p');
+      help.className = 'text-muted';
+      help.style.margin = '0';
+      help.textContent = 'Min reserve: smelters and assemblers will not consume this item below X (kept for manual builds/power).';
+
+      const inputRow = document.createElement('div');
+      inputRow.className = 'fp-kv-row';
+      const lbl = document.createElement('label');
+      lbl.className = 'fp-kv-label';
+      lbl.textContent = 'Keep Minimum:';
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0';
+      input.step = '10';
+      input.className = 'fp-input kg-mono';
+      input.value = String(curReserve);
+      inputRow.append(lbl, input);
+
+      const presets = document.createElement('div');
+      presets.className = 'fp-reserve-presets kg-mono';
+      for (const pVal of [0, 25, 50, 100, 250, 500]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'fp-chip';
+        b.textContent = pVal === 0 ? 'Off (0)' : String(pVal);
+        b.addEventListener('click', () => {
+          input.value = String(pVal);
+        });
+        presets.appendChild(b);
+      }
+
+      body.append(capRow, help, inputRow, presets);
 
       const foot = this._el['modal-footer'];
       foot.textContent = '';
 
-      const confirmBtn = document.createElement('button');
-      confirmBtn.type = 'button';
-      confirmBtn.className = 'kg-btn';
-      confirmBtn.textContent = 'Confirm';
-      confirmBtn.addEventListener('click', () => {
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'kg-btn';
+      saveBtn.textContent = 'Apply';
+      saveBtn.addEventListener('click', () => {
+        this.sim.setMinReserve(resKey, input.value);
         this.closeModal();
-        onConfirm();
+        this.render();
       });
 
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'kg-btn';
-      cancelBtn.textContent = 'Cancel';
-      cancelBtn.addEventListener('click', () => this.closeModal());
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'kg-btn';
+      closeBtn.textContent = 'Cancel';
+      closeBtn.addEventListener('click', () => this.closeModal());
 
-      foot.append(confirmBtn, cancelBtn);
+      foot.append(saveBtn, closeBtn);
+      this._setHidden(this._el['modal-backdrop'], false);
+      input.focus();
+    }
+
+    openHotkeysModal() {
+      this._setText(this._el['modal-title'], 'Keyboard & Mouse Shortcuts');
+      const body = this._el['modal-body'];
+      body.textContent = '';
+
+      const rows = [
+        ['Space', 'Pause / Resume simulation'],
+        ['[ / ] or - / =', 'Decrease / Increase speed'],
+        ['1 – 5', 'Switch unlocked main tabs'],
+        ['Q / W / E / R / T', 'Factory sub-tabs (All / Extract / Smelt / Craft / Power)'],
+        ['M', 'Cycle Buy multiplier (1x / 5x / 10x / max)'],
+        ['G', 'Toggle Auto-queue missing intermediates'],
+        ['H', 'Toggle Show hidden items'],
+        ['Shift + X', 'Cancel Engineer handcraft queue'],
+        ['Shift + R', 'Cancel active research'],
+        ['?', 'Toggle this shortcuts window'],
+        ['Esc', 'Close open dialog'],
+        ['Drag slider', 'Set partial active machine count (click 1x to toggle)']
+      ];
+
+      for (const [key, desc] of rows) {
+        const r = document.createElement('div');
+        r.className = 'fp-hotkey-row';
+        const kSpan = document.createElement('span');
+        kSpan.className = 'fp-kbd kg-mono';
+        kSpan.textContent = key;
+        const dSpan = document.createElement('span');
+        dSpan.className = 'text-main';
+        dSpan.textContent = desc;
+        r.append(kSpan, dSpan);
+        body.appendChild(r);
+      }
+
+      const foot = this._el['modal-footer'];
+      foot.textContent = '';
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'kg-btn';
+      closeBtn.textContent = 'Close';
+      closeBtn.addEventListener('click', () => this.closeModal());
+      foot.appendChild(closeBtn);
       this._setHidden(this._el['modal-backdrop'], false);
     }
 
