@@ -200,4 +200,17 @@ Full quality audit finished. Fixes applied:
 - **Test infra**: `run_all.js` tolerates missing suites (SKIP); batch-4 suites registered; playtest bot updated (accumulator wish-list + milestone).
 - **Verified:** batch4_sim 113/113 · batch4_ui 58/58 · all 17 suites via `npm test` · playtest Scenarios A & D re-run clean (D: 0 hits on corrupt-save injection).
 
+#### Batch 5 ✅ COMPLETE (Difficulty modes, pacing fix, graphs)
+- **Difficulty modes**: `normal` (byte-identical to pre-batch-5, pinned to 1e-12) / `expert` (1.5× evolution, 1.25× waves) / `nightmare` (2.2× / 1.6×). Applied in `_stepBiters` (evoMult on accrual, waveMult after nest scaling); survives prestige as a player preference; prototype-trap-safe import validation. UI: Defense-tab selector with tier modal + color-coded chip. Nightmare proof: 300k-tick run, evolution 2.1× normal, 101 waves repelled, 0 breaches.
+- **steelProcessing pacing fix** (evidence-based): the bot's flagged ~20k-tick gap had three compounding causes — (1) bot queued the red-50 tech before electronics (red-30) with no prereqs, (2) reserve-threshold wedge: cheap pipe recipes (cost 1) permanently outbid gear chains (cost 2) under `minReserve` scarcity → 24 idle red-sci assemblers, (3) bot self-disabled its own handcraft floor. Fix: steelProcessing red-50 → **red-30** + three bot behavior fixes. Result: detector hits 20k-window → **0**, electronics −44%, steelProcessing −25%, brownouts recovered by 130k. The reserve wedge itself documented as a future mechanic candidate (fair-share rationing).
+- **Production graphs**: UI-only ring-buffer sparklines (SPM / power prod+demand / pollution), 5-min window, DPR-aware canvases, cleared on wipe/prestige, hidden-tab skip.
+- **Verified:** batch5_sim 142/142 · batch5_ui 87/87 · all 19 suites via `npm test` · full A–F playtest: only hit is the pre-existing late-game blue-science window (documented, out of scope).
+
+#### Batch 6 ✅ COMPLETE (Sectioned building grid — readability)
+- **Run-based section headers**: building grids group machine families (`ASSEMBLER 1 ×5`, `ELECTRIC DRILL ×5`…) before each contiguous run — no reordering (preserves hotkeys/unlock order; interleaved families get per-run headers). Conservative parser: `Machine (Product)` names where the product doesn't start with a digit (excludes `Nuclear Reactor (40 MW)` specs) and the machine ends in a digit or is in a known-family list; all 36 one-off buildings render ungrouped.
+- **Short row titles**: products become row titles (`Iron Gear`, `Red Circuit`); full names preserved in tooltips + aria-labels. Early-game clutter guard: single-member families in ≤6-row grids stay plain.
+- **Architecture**: rows-only row caches kept intact (every pre-existing suite passed unmodified); headers are separate keyed cache nodes (`hdr:<family>::<run>`); 20px fixed-height header rows; 34px row invariant + zero-reconcile-churn verified structurally.
+- **Infra**: `run_all.js` auto-discovers new `*_test.js` suites (no more registration coordination).
+- **Verified:** batch6_ui 101/101 · all 20 suites via `npm test` · zero assertion changes needed in pre-existing UI suites.
+
 ---

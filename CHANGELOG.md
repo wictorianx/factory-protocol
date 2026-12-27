@@ -4,6 +4,18 @@ All notable changes to Factory Protocol. Format loosely follows Keep a Changelog
 
 ## [Unreleased] — v2
 
+### Batch 6 — Sectioned building grid (readability)
+- **Run-based section headers**: machine families (`ASSEMBLER 1 ×5`, `ELECTRIC DRILL ×5`…) head each contiguous run in building grids; conservative name parser excludes spec-style parentheticals (`Nuclear Reactor (40 MW)`); one-off buildings stay ungrouped.
+- **Short row titles**: products are the row titles now (`Iron Gear`); full names preserved in tooltips and aria-labels. Early-game single-family grids stay uncluttered.
+- No reordering — hotkeys, unlock order, and the 34px zero-layout-shift invariant preserved; zero changes needed to pre-existing UI suites.
+- `run_all.js` auto-discovers new test suites.
+
+### Batch 5 — Difficulty modes, pacing fix, production graphs
+- **Difficulty modes**: Normal / Expert (1.5× evolution, 1.25× waves) / Nightmare (2.2× / 1.6×) — selectable mid-game from the Defense tab, survives prestige, prototype-trap-safe imports. Normal mode is byte-identical to previous behavior.
+- **steelProcessing pacing fix**: red-science cost 50 → 30 (evidence: three compounding causes — bot queue inversion, reserve-threshold wedge, bot self-disable). Playtest detector hits in the 66k–87k window → 0; electronics −44%, steelProcessing −25%.
+- **Production sparklines**: SPM (Science tab), power produced/demand (Factory), pollution (Defense) — 5-min rolling canvases, auto-cleared on wipe/prestige.
+- **Playtester bot**: queue-order guard, narrowed handcraft floor, jam-aware stall boost, brownout stone rationing, `--difficulty` CLI.
+
 ### Batch 4 — Accumulators & endgame goal
 - **Accumulators**: 300 MJ energy storage building (`solarEnergy` tech) — charges from surplus power, discharges during brownouts (mitigates the measured powerSat 0.24–0.45 era); storage-aware `powerSat` flows to all electric buildings; top-bar `Grid: X / Y MJ (Z%)` chip.
 - **"Protocol Complete" endgame goal**: 16th achievement (Promethium Mastery 5 + 10 rockets) granting a **permanent +5% production bonus that survives prestige**; gold celebration banner.
