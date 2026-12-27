@@ -99,6 +99,9 @@
         sim.importState(sim.getInitialState());
         simSpeed = 1;
         ui.setSpeedActive(1);
+        // v2 batch 5: fresh factory → the sparkline ring buffer starts empty
+        // (guarded: ui may be a pre-batch-5 instance in exotic hosts)
+        if (typeof ui.clearGraphHistory === 'function') ui.clearGraphHistory();
         ui.switchTab('factory');
         ui.setSaveStatus('Ready');
         ui.closeModal();

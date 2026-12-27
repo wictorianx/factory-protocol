@@ -95,6 +95,13 @@
       <section id="view-factory" class="fp-view">
         <div id="manual-grid" class="fp-btn-grid"></div>
 
+        <!-- v2 batch 5: power sparkline (produced vs demand, 5-minute ring buffer) -->
+        <div id="power-graph-wrap" class="fp-graph-wrap hidden">
+          <span class="fp-graph-label kg-mono">Power (5m)</span>
+          <canvas id="graph-power" class="fp-graph" width="120" height="28"></canvas>
+          <span class="fp-graph-legend kg-mono"><span class="text-green">prod</span><span class="text-amber">demand</span></span>
+        </div>
+
         <div id="factory-controls-bar" class="fp-controls-bar hidden">
           <div class="fp-controls-left">
             <label class="fp-check-label">
@@ -146,6 +153,11 @@
           </div>
           <div class="fp-progress-track">
             <div id="active-tech-bar" class="fp-progress-fill fp-progress-blue"></div>
+          </div>
+          <!-- v2 batch 5: SPM sparkline (5-minute ring buffer, UI-only) -->
+          <div id="spm-graph-wrap" class="fp-graph-wrap">
+            <span class="fp-graph-label kg-mono">SPM (5m)</span>
+            <canvas id="graph-spm" class="fp-graph" width="120" height="28"></canvas>
           </div>
         </div>
 
@@ -211,11 +223,28 @@
         <div class="fp-inset-box">
           <div class="fp-kv-row">
             <span class="fp-kv-label">Evolution Factor:</span>
-            <span id="def-evo-val" class="kg-mono text-amber">0.000% (Small Biters)</span>
+            <span class="fp-evo-right">
+              <span id="def-evo-val" class="kg-mono text-amber">0.000% (Small Biters)</span>
+              <!-- v2 batch 5: active-difficulty chip (visible only when not Normal) -->
+              <span id="def-diff-chip" class="fp-diff-chip kg-mono hidden"></span>
+            </span>
           </div>
           <div class="fp-kv-row">
             <span class="fp-kv-label">Pollution / Next Attack:</span>
             <span id="def-wave-val" class="kg-mono text-bright">0.0/m · Wave 0%</span>
+          </div>
+          <!-- v2 batch 5: pollution sparkline (5-minute ring buffer) -->
+          <div id="pollution-graph-wrap" class="fp-graph-wrap">
+            <span class="fp-graph-label kg-mono">Pollution (5m)</span>
+            <canvas id="graph-pollution" class="fp-graph" width="120" height="28"></canvas>
+          </div>
+          <!-- v2 batch 5: difficulty selector row (hidden until the sim API lands) -->
+          <div id="def-difficulty-row" class="fp-kv-row hidden">
+            <span class="fp-kv-label">Difficulty:</span>
+            <span class="fp-diff-right">
+              <span id="def-difficulty-val" class="kg-mono text-green">Normal</span>
+              <button id="btn-difficulty-change" type="button" class="kg-link fp-diff-change">change</button>
+            </span>
           </div>
           <div class="fp-kv-row">
             <span class="fp-kv-label">Perimeter Firepower:</span>

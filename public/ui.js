@@ -19,6 +19,53 @@
   const TOAST_EXIT_MS = 220;             // fade-out animation before DOM removal
   const TOAST_MAX_VISIBLE = 3;           // excess unlocks queue behind these
 
+  // v2 batch 5: production sparkline ring buffer (UI-only — no sim changes).
+  // render() runs at ~10 Hz (main.js UI_SYNC_INTERVAL_SEC), so ~10 renders
+  // approximate one sim-second at 1x speed; 300 samples ≈ a 5-minute window.
+  const GRAPH_SAMPLE_RENDERS = 10;
+  const GRAPH_MAX_SAMPLES = 300;
+  const GRAPH_W = 120;                   // CSS-px canvas size (matches HTML attrs)
+  const GRAPH_H = 28;
+  // Palette mirrors styles.css accent variables (canvas can't read CSS vars)
+  const GRAPH_COLORS = {
+    spm: '#61afef',                      // --accent-blue
+    kwProduced: '#6fbf73',               // --accent-green
+    kwDemand: '#d99b38',                 // --accent-amber
+    pollution: '#e06c6c'                 // --accent-red
+  };
+  const GRAPH_FILLS = {
+    spm: 'rgba(97, 175, 239, 0.14)',
+    kwProduced: 'rgba(111, 191, 115, 0.16)',
+    pollution: 'rgba(224, 108, 108, 0.14)'
+  };
+  // Graph wrap -> containing tab view (hidden-view draws are skipped)
+  const GRAPH_VIEW_OF = {
+    'spm-graph-wrap': 'view-science',
+    'power-graph-wrap': 'view-factory',
+    'pollution-graph-wrap': 'view-defense'
+  };
+
+  // v2 batch 6: machine-family section headers in building grids. Building
+  // display names repeat the machine family on every row ("Assembler 1
+  // (Iron Gear)", "Assembler 1 (Pipe)", ...); the PRODUCT is what matters,
+  // the machine type is context. Grids therefore render a small section
+  // header before each contiguous run of one family and shorten the row
+  // title to the product (tooltips/aria keep the full original name).
+  //
+  // Family-parsing rule (conservative by design — a missed grouping is
+  // cosmetic, a wrong grouping loses information):
+  //   1. The name must match /^(.+?) \((.+)\)$/ (machine part, product part).
+  //   2. The parenthetical must NOT start with a digit — "Nuclear Reactor
+  //      (40 MW)" is a spec, not a product (the known false positive).
+  //   3. The machine part must end with a digit (tiered machines:
+  //      "Assembler 1", "Assembler 2") OR be listed in the known-family set
+  //      below. Anything else renders as-is with no header — a new machine
+  //      family joins the grouping only when added here.
+  const KNOWN_BUILDING_FAMILIES = new Set([
+    'Burner Drill', 'Stone Furnace', 'Steel Furnace', 'Electric Furnace',
+    'Electric Drill', 'Chemical Plant', 'Centrifuge'
+  ]);
+
   class FactoryUI {
     constructor(sim, callbacks) {
       this.sim = sim;
@@ -46,6 +93,16 @@
       this._toastQueue = [];    // queued toast options (max-visible overflow)
       this._toastSeq = 0;
 
+      // v2 batch 5: sparkline ring buffer + canvas state. Samples are pushed
+      // by _sampleGraphs() every ~1 sim-second (render-counter based) and
+      // capped at GRAPH_MAX_SAMPLES. `_graphCtx` caches each canvas 2d
+      // context (`false` = acquisition failed); `_graphFailed` tracks the
+      // failures so their wraps stay hidden instead of flapping per render.
+      this._graphSamples = [];
+      this._graphRenderCount = 0;
+      this._graphCtx = {};
+      this._graphFailed = new Set();
+
       // Keyed DOM caches so active elements are never destroyed mid-click
       this._cache = {
         resources: new Map(),
@@ -61,8 +118,23 @@
         space: new Map(),
         belt: new Map(),
         busChannels: new Map(),
-        railLines: new Map()
+        railLines: new Map(),
+        // v2 batch 6: machine-family section headers. Parallel to the row
+        // caches above — the row caches stay rows-ONLY (so existing
+        // size invariants like _cache.buildings.size === unlocked count
+        // hold) and headers live in their own keyed maps.
+        buildingHeaders: new Map(),
+        logisticsHeaders: new Map(),
+        defenseHeaders: new Map(),
+        spaceHeaders: new Map()
       };
+
+      // v2 batch 6: family parse + speed-hint memos (parse once per def name,
+      // not per render) + WeakMap fallback so a grid rendered without an
+      // explicit header cache still gets stable keyed headers.
+      this._familyParseCache = new Map();
+      this._familySpeedCache = new Map();
+      this._headerCacheIndex = new WeakMap();
 
       this._el = this._collectElements();
       this._bindEvents();
@@ -93,6 +165,9 @@
         'rail-section', 'rail-line-count', 'rail-empty-msg', 'rail-lines-list', 'btn-add-rail-line',
         'belt-damage-section', 'belt-damage-val', 'belt-damage-bar',
         'def-evo-val', 'def-wave-val', 'def-turret-val',
+        'def-difficulty-row', 'def-difficulty-val', 'btn-difficulty-change', 'def-diff-chip',
+        'spm-graph-wrap', 'graph-spm', 'power-graph-wrap', 'graph-power',
+        'pollution-graph-wrap', 'graph-pollution',
         'def-artillery-section', 'def-artillery-val', 'def-shell-row', 'def-shell-val',
         'def-walls-section', 'def-wall-val', 'def-wall-bar', 'def-nest-val',
         'btn-repair-wrap', 'btn-defense-repair', 'btn-wall-repair', 'defense-grid',
@@ -132,6 +207,10 @@
       // Prestige confirmation (guarded: section/button may be absent mid sim.js refactor)
       const prestigeBtn = this._el['btn-prestige'];
       if (prestigeBtn) prestigeBtn.addEventListener('click', () => this.openPrestigeConfirmModal());
+      // Difficulty change (v2 batch 5; guarded — the row stays hidden until the
+      // sim difficulty API lands, but the binding is safe either way)
+      const diffBtn = this._el['btn-difficulty-change'];
+      if (diffBtn) diffBtn.addEventListener('click', () => this.openDifficultyModal());
       this._el['btn-top-repair'].addEventListener('click', () => this._act(() => this.sim.repairFactory()));
       this._el['btn-defense-repair'].addEventListener('click', () => this._act(() => this.sim.repairFactory()));
       // Wall repair (guarded: sim.repairWalls may not exist yet while sim.js updates land concurrently)
@@ -342,6 +421,10 @@
       this._watchAchievementToasts(st);
       this._watchProtocolToast(st);
 
+      // v2 batch 5: push a sparkline sample (~1 sim-second cadence) before
+      // the visible tab renders, so fresh data shows immediately.
+      this._sampleGraphs(st, tel);
+
       this._renderTopBar(st, tel, unlocks);
       this._renderAchievementsButton();
       this._renderTabs(unlocks);
@@ -370,6 +453,9 @@
 
       this._renderEngineerQueue(st);
       this._renderEventLog(st);
+
+      // v2 batch 5: draw sparklines for the VISIBLE tab only (cheap)
+      this._renderGraphs();
 
       // Live-update open tooltip if cursor is hovering over a button
       if (this._activeTooltipTarget && document.contains(this._activeTooltipTarget)) {
@@ -654,7 +740,15 @@
         if (this.factorySubTab !== 'all' && def.cat !== this.factorySubTab) return false;
         return this.showHidden || !st.hiddenBuildings[key];
       });
-      this._renderBuildingGrid(this._el['buildings-grid'], this._cache.buildings, visibleBlds, true, true);
+      this._renderBuildingGrid(this._el['buildings-grid'], this._cache.buildings, visibleBlds, true, true, this._cache.buildingHeaders);
+
+      // v2 batch 5: power sparkline sits in the Factory tab power area — shown
+      // once any power source exists (same gate as the top-bar power chip);
+      // permanently hidden if the canvas 2d context failed to initialize.
+      const pwWrap = this._el['power-graph-wrap'];
+      if (pwWrap) {
+        this._setHidden(pwWrap, !unlocks.hasPower || this._graphFailed.has('graph-power'));
+      }
     }
 
     _formatRateShort(val) {
@@ -680,7 +774,117 @@
       return def ? def.cost : {};
     }
 
-    _renderBuildingGrid(container, cacheMap, unlockedBlds, useBuyMultiplier, allowHide = false) {
+    // -----------------------------------------------------------------------
+    // v2 batch 6: machine-family parsing + section headers for building grids
+    // -----------------------------------------------------------------------
+
+    /**
+     * Parse a building display name into { family, product } or null.
+     * Memoized per name (parse once per def, not per render). The parsing
+     * rule + the "Nuclear Reactor (40 MW)" false-positive exclusion are
+     * documented at KNOWN_BUILDING_FAMILIES above.
+     */
+    _parseBuildingFamily(name) {
+      if (typeof name !== 'string') return null;
+      if (this._familyParseCache.has(name)) return this._familyParseCache.get(name);
+      let info = null;
+      const m = /^(.+?) \((.+)\)$/.exec(name);
+      if (m) {
+        const family = m[1];
+        const product = m[2];
+        // "40 MW" is a spec, not a product — parentheticals starting with a
+        // digit never group (this is the Nuclear Reactor exclusion).
+        const specLike = /^[0-9]/.test(product);
+        // Tiered machines ("Assembler 1", "Assembler 2") group by name shape;
+        // everything else must be an explicitly known family.
+        const tiered = /[0-9]$/.test(family);
+        if (!specLike && (tiered || KNOWN_BUILDING_FAMILIES.has(family))) {
+          info = { family, product };
+        }
+      }
+      this._familyParseCache.set(name, info);
+      return info;
+    }
+
+    /**
+     * Uniform tier hint for a family, derived read-only from BUILDING_DEFS
+     * (guarded: missing defs / non-numeric or non-uniform speedMilli -> null).
+     * Returns e.g. "0.5×" for Assembler 1 (speedMilli 500). "1×" hints are
+     * omitted as noise; a family whose members disagree on speed gets none.
+     */
+    _getFamilySpeedHint(family) {
+      if (this._familySpeedCache.has(family)) return this._familySpeedCache.get(family);
+      let hint = null;
+      const defs = (this.simApi && this.simApi.BUILDING_DEFS) || null;
+      if (defs && typeof defs === 'object') {
+        let uniformMilli = null;
+        let mixed = false;
+        for (const def of Object.values(defs)) {
+          const fam = (def && typeof def.name === 'string') ? this._parseBuildingFamily(def.name) : null;
+          if (!fam || fam.family !== family) continue;
+          const milli = (def && typeof def.speedMilli === 'number' && Number.isFinite(def.speedMilli))
+            ? def.speedMilli
+            : null;
+          if (milli === null) { mixed = true; break; } // member without a speed -> not uniform
+          if (uniformMilli === null) uniformMilli = milli;
+          else if (uniformMilli !== milli) { mixed = true; break; }
+        }
+        if (!mixed && uniformMilli !== null && uniformMilli !== 1000) {
+          hint = `${Number((uniformMilli / 1000).toFixed(2))}×`;
+        }
+      }
+      this._familySpeedCache.set(family, hint);
+      return hint;
+    }
+
+    /** WeakMap fallback: header caches for grids rendered without an explicit one. */
+    _headerCacheFor(cacheMap) {
+      let m = this._headerCacheIndex.get(cacheMap);
+      if (!m) { m = new Map(); this._headerCacheIndex.set(cacheMap, m); }
+      return m;
+    }
+
+    /**
+     * Keyed reconcile for grids that interleave building rows with family
+     * section-header nodes. Mirrors _reconcileList exactly, except rows and
+     * headers live in separate caches (row caches stay rows-only) over one
+     * shared key space, and the DOM position of every item is reconciled by
+     * index so the interleaved order is preserved.
+     */
+    _reconcileGroupedList(container, cacheMap, headerCacheMap, items, createFn, updateFn) {
+      const nextKeys = new Set(items.map(item => item.key));
+
+      for (const [key, entry] of cacheMap.entries()) {
+        if (!nextKeys.has(key)) {
+          entry.el.remove();
+          cacheMap.delete(key);
+        }
+      }
+      for (const [key, entry] of headerCacheMap.entries()) {
+        if (!nextKeys.has(key)) {
+          entry.el.remove();
+          headerCacheMap.delete(key);
+        }
+      }
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const map = item.isHeader ? headerCacheMap : cacheMap;
+        let entry = map.get(item.key);
+        if (!entry) {
+          entry = createFn(item);
+          map.set(item.key, entry);
+        }
+        updateFn(entry, item);
+
+        const currentAtIdx = container.children[i];
+        if (currentAtIdx !== entry.el) {
+          container.insertBefore(entry.el, currentAtIdx || null);
+        }
+      }
+    }
+
+    _renderBuildingGrid(container, cacheMap, unlockedBlds, useBuyMultiplier, allowHide = false, headerCacheMap = null) {
       const st = this.sim.state;
       const items = unlockedBlds.map(({ key, def }) => {
         const count = st.buildings[key] || 0;
@@ -701,14 +905,74 @@
           const live = Number(active);
           if (Number.isFinite(live)) displayCount = live;
         }
-        return { key, def, count, displayCount, cost, mult, smart, active, status, rates, isHidden };
+        // v2 batch 6: family parse (memoized) + the row title. Grouped rows
+        // get the product as title below; non-family rows keep the full name.
+        const fam = (def && typeof def.name === 'string') ? this._parseBuildingFamily(def.name) : null;
+        return { key, def, fam, title: def.name, count, displayCount, cost, mult, smart, active, status, rates, isHidden };
       });
 
-      this._reconcileList(
+      // v2 batch 6: interleave a section header before each contiguous run of
+      // one machine family. The row order is NEVER changed — headers are
+      // extra items inserted above runs, so getUnlockedBuildings order
+      // (hotkeys, discovery flow, unlock order) is preserved exactly.
+      //
+      // Single-member-header rule: a run of exactly one building gets NO
+      // header when the family appears exactly once in this grid AND the grid
+      // shows <= 6 rows (early-game clutter guard — a lone "Burner Drill
+      // (Iron)" stays a plain full-name row). Larger grids keep the header
+      // for consistency, and a family split across separate runs gets a
+      // header at every run start (documented, acceptable).
+      const famOf = items.map(it => it.fam);
+      const familyTotals = new Map();
+      for (const fam of famOf) {
+        if (fam) familyTotals.set(fam.family, (familyTotals.get(fam.family) || 0) + 1);
+      }
+      const rowCount = items.length;
+      const gridItems = [];
+      const runOccurrence = new Map();
+      let i = 0;
+      while (i < items.length) {
+        const fam = famOf[i];
+        if (!fam) { gridItems.push(items[i]); i++; continue; }
+        let j = i;
+        while (j < items.length && famOf[j] && famOf[j].family === fam.family) j++;
+        const runLen = j - i;
+        const suppress = runLen === 1 && familyTotals.get(fam.family) === 1 && rowCount <= 6;
+        if (!suppress) {
+          const occ = runOccurrence.get(fam.family) || 0;
+          runOccurrence.set(fam.family, occ + 1);
+          gridItems.push({
+            key: `hdr:${fam.family}::${occ}`,
+            isHeader: true,
+            family: fam.family,
+            count: runLen,
+            hint: this._getFamilySpeedHint(fam.family)
+          });
+          for (let k = i; k < j; k++) items[k].title = items[k].fam.product;
+        }
+        for (let k = i; k < j; k++) gridItems.push(items[k]);
+        i = j;
+      }
+
+      this._reconcileGroupedList(
         container,
         cacheMap,
-        items,
+        headerCacheMap || this._headerCacheFor(cacheMap),
+        gridItems,
         (item) => {
+          if (item.isHeader) {
+            // batch 6: small-caps muted section label + right-aligned meta
+            // (run count "×N" and optional uniform tier hint, e.g. "0.75×").
+            const el = document.createElement('div');
+            el.className = 'fp-bld-header';
+            const labelEl = document.createElement('span');
+            labelEl.className = 'fp-bld-header-label';
+            const metaEl = document.createElement('span');
+            metaEl.className = 'fp-bld-header-meta kg-mono';
+            el.append(labelEl, metaEl);
+            return { el, labelEl, metaEl };
+          }
+
           // Outer row wrapper
           const row = document.createElement('div');
           row.className = 'fp-bld-row';
@@ -718,6 +982,10 @@
           btn.type = 'button';
           btn.className = 'kg-btn fp-bld-buy';
           btn.setAttribute('data-tt', '1');
+          // batch 6: grouped rows show a shortened product title — the full
+          // original name stays on the button for assistive tech (the hover
+          // tooltip keeps it too). Static per row: set once at creation.
+          btn.setAttribute('aria-label', item.def.name);
 
           const leftEl = document.createElement('span');
           leftEl.className = 'fp-bld-left';
@@ -828,7 +1096,22 @@
           return { el: row, btn, nameEl, smartMark, rateEl, countEl, slider, sliderFill, sliderLabel, cfgBtn, cfgEl, hideBtn };
         },
         (entry, item) => {
-          this._setText(entry.nameEl, item.def.name);
+          if (item.isHeader) {
+            // batch 6: header meta = run count (only when > 1 — a lone "×1"
+            // is noise) + the uniform tier hint when derivable. Empty string
+            // when neither applies; never leaks undefined/null text.
+            this._setText(entry.labelEl, item.family);
+            const meta = [];
+            if (item.count >= 2) meta.push(`×${item.count}`);
+            if (item.hint) meta.push(item.hint);
+            this._setText(entry.metaEl, meta.join(' · '));
+            return;
+          }
+
+          // batch 6: grouped rows show the product ("Iron Gear") — the
+          // machine family lives in the section header above. Non-family
+          // rows keep the full name (item.title defaults to def.name).
+          this._setText(entry.nameEl, item.title);
           this._setHidden(entry.smartMark, !item.smart.usedSmart);
           this._setText(entry.countEl, `(${item.displayCount})`);
           this._setClass(entry.btn, 'kg-btn-disabled', !item.smart.ok);
@@ -1239,7 +1522,7 @@
       this._renderRailSection(st);
 
       const unlockedLogistics = this.sim.getUnlockedBuildings('logistics');
-      this._renderBuildingGrid(this._el['logistics-grid'], this._cache.logistics, unlockedLogistics, false);
+      this._renderBuildingGrid(this._el['logistics-grid'], this._cache.logistics, unlockedLogistics, false, false, this._cache.logisticsHeaders);
     }
 
     // -----------------------------------------------------------------------
@@ -1673,6 +1956,10 @@
       const activeGun = this.sim.getActiveBuildingCount('gunTurret');
       const activeLaser = this.sim.getActiveBuildingCount('laserTurret');
       this._setText(this._el['def-evo-val'], `${(st.evolution * 100).toFixed(3)}% (${evoTier})`);
+
+      // v2 batch 5: difficulty row + evolution chip (contract-null-guarded —
+      // the whole row hides while the sim difficulty API is absent)
+      this._renderDifficulty(st);
       // Scrubber telemetry is null-guarded (tel.scrubbedPerMin may be undefined until sim.js updates land)
       const scrubbed = (tel && tel.scrubbedPerMin) || 0;
       const scrubSuffix = scrubbed > 0 ? ` · Scrubbed ${scrubbed.toFixed(1)}/m` : '';
@@ -1784,7 +2071,7 @@
       }
 
       const unlockedDefense = this.sim.getUnlockedBuildings('defense');
-      this._renderBuildingGrid(this._el['defense-grid'], this._cache.defense, unlockedDefense, false);
+      this._renderBuildingGrid(this._el['defense-grid'], this._cache.defense, unlockedDefense, false, false, this._cache.defenseHeaders);
     }
 
     _renderSpaceTab(st) {
@@ -1798,7 +2085,7 @@
       this._renderPrestige(st);
 
       const unlockedSpace = this.sim.getUnlockedBuildings('space');
-      this._renderBuildingGrid(this._el['space-grid'], this._cache.space, unlockedSpace, true, false);
+      this._renderBuildingGrid(this._el['space-grid'], this._cache.space, unlockedSpace, true, false, this._cache.spaceHeaders);
     }
 
     // -----------------------------------------------------------------------
@@ -1878,6 +2165,422 @@
           ? `Reset your factory for +${avail} permanent point(s), +10% production each. Achievements kept.`
           : 'Requires: 1 rocket launched + 1 prestige point';
       }
+    }
+
+    // -----------------------------------------------------------------------
+    // v2 batch 5: difficulty selector (Defense tab).
+    // Contract: st.difficulty ('normal'|'expert'|'nightmare'), sim.setDifficulty
+    // (key) -> bool, sim.getDifficultyInfo() -> { key, name, desc, evoMult,
+    // waveMult }, exported DIFFICULTY_DEFS constant. sim.js may lag: every
+    // access is null-guarded and the row hides entirely without the API.
+    // -----------------------------------------------------------------------
+
+    /** Finite number or fallback. */
+    _numOr(v, dflt) {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : dflt;
+    }
+
+    /** Current difficulty info object, or null when the sim API is absent. */
+    _getDifficultyInfo() {
+      try {
+        if (typeof this.sim.getDifficultyInfo === 'function') {
+          const info = this.sim.getDifficultyInfo();
+          if (info && typeof info === 'object' && typeof info.key === 'string' && info.key) return info;
+        }
+      } catch (_) { /* fall through */ }
+      return null;
+    }
+
+    /** Active difficulty key: state field first, info object second. */
+    _currentDifficultyKey() {
+      const st = this.sim.state;
+      const k = st ? st.difficulty : null;
+      if (typeof k === 'string' && k) return k;
+      const info = this._getDifficultyInfo();
+      return info ? info.key : 'normal';
+    }
+
+    /**
+     * Tier list for the modal: [{ key, name, desc, evoMult, waveMult }].
+     * Source of truth is the exported DIFFICULTY_DEFS (object or array);
+     * falls back to the three contract keys (current tier enriched from
+     * getDifficultyInfo) so the modal always lists a full, valid tier set.
+     */
+    _getDifficultyTiers() {
+      const defs = this.simApi ? this.simApi.DIFFICULTY_DEFS : null;
+      const byKey = {};
+      if (defs && typeof defs === 'object') {
+        const list = Array.isArray(defs)
+          ? defs
+          : Object.entries(defs).map(([k, v]) => {
+              if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+              return (typeof v.key === 'string' && v.key) ? v : Object.assign({ key: k }, v);
+            });
+        for (const def of list) {
+          if (!def || typeof def !== 'object') continue;
+          const key = (typeof def.key === 'string' && def.key) ? def.key : null;
+          if (key) byKey[key] = def;
+        }
+      }
+
+      const current = this._getDifficultyInfo();
+      const tiers = [];
+      const seen = new Set();
+      const pushTier = (key, def) => {
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        const d = (def && typeof def === 'object') ? def : {};
+        const isCur = !!current && key === current.key;
+        const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+        tiers.push({
+          key,
+          name: (typeof d.name === 'string' && d.name)
+            ? d.name
+            : (isCur && typeof current.name === 'string' && current.name) ? current.name : cap(key),
+          desc: (typeof d.desc === 'string')
+            ? d.desc
+            : (isCur && typeof current.desc === 'string') ? current.desc : '',
+          evoMult: this._numOr(d.evoMult != null ? d.evoMult : (isCur ? current.evoMult : NaN), 1),
+          waveMult: this._numOr(d.waveMult != null ? d.waveMult : (isCur ? current.waveMult : NaN), 1)
+        });
+      };
+      // Contract order first; any extra keys sim defines follow.
+      pushTier('normal', byKey.normal);
+      pushTier('expert', byKey.expert);
+      pushTier('nightmare', byKey.nightmare);
+      for (const key of Object.keys(byKey)) pushTier(key, byKey[key]);
+      return tiers;
+    }
+
+    /**
+     * Difficulty row + evolution chip (called from _renderDefenseTab). The row
+     * hides entirely while the sim API is missing; the chip next to the
+     * evolution display shows only for non-normal tiers (amber/red).
+     */
+    _renderDifficulty(st) {
+      const row = this._el['def-difficulty-row'];
+      const chip = this._el['def-diff-chip'];
+      if (!row && !chip) return;
+
+      const info = this._getDifficultyInfo();
+      if (!info) {
+        this._setHidden(row, true);
+        this._setHidden(chip, true);
+        return;
+      }
+
+      const name = (typeof info.name === 'string' && info.name) ? info.name : info.key;
+
+      if (row) {
+        this._setHidden(row, false);
+        const valEl = this._el['def-difficulty-val'];
+        if (valEl) {
+          this._setText(valEl, name);
+          // normal = green/muted, expert = amber, nightmare = red
+          this._setClass(valEl, 'text-green', info.key === 'normal');
+          this._setClass(valEl, 'text-amber', info.key === 'expert');
+          this._setClass(valEl, 'text-red', info.key === 'nightmare');
+        }
+      }
+
+      if (chip) {
+        const show = info.key !== 'normal';
+        this._setHidden(chip, !show);
+        if (show) {
+          this._setText(chip, name);
+          this._setClass(chip, 'text-amber', info.key === 'expert');
+          this._setClass(chip, 'text-red', info.key === 'nightmare');
+          this._setClass(chip, 'text-green', false);
+        }
+      }
+    }
+
+    /** Difficulty modal: radio-style tier list + immediate-pressure warning. */
+    openDifficultyModal() {
+      const info = this._getDifficultyInfo();
+      if (!info) return; // row is hidden without the API — nothing to open
+
+      const tiers = this._getDifficultyTiers();
+      let selected = this._currentDifficultyKey();
+      if (!tiers.some(t => t.key === selected)) selected = tiers.length ? tiers[0].key : selected;
+
+      this._setText(this._el['modal-title'], 'Difficulty');
+      const body = this._el['modal-body'];
+      body.textContent = '';
+
+      const help = document.createElement('p');
+      help.className = 'text-muted';
+      help.style.margin = '0';
+      help.textContent = 'Choose the biter pressure tier for this run. You can change it at any time.';
+      body.appendChild(help);
+
+      const radios = [];
+      for (const tier of tiers) {
+        const label = document.createElement('label');
+        label.className = 'fp-diff-opt' + (tier.key === selected ? ' fp-diff-opt-selected' : '');
+
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'fp-difficulty';
+        radio.value = tier.key;
+        radio.checked = tier.key === selected;
+        radio._optEl = label;
+        radio.addEventListener('change', () => {
+          selected = radio.value;
+          for (const r of radios) {
+            const isSel = r.value === selected;
+            if (r.checked !== isSel) r.checked = isSel;
+            if (r._optEl) this._setClass(r._optEl, 'fp-diff-opt-selected', isSel);
+          }
+        });
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'fp-diff-opt-name';
+        this._setClass(nameEl, 'text-green', tier.key === 'normal');
+        this._setClass(nameEl, 'text-amber', tier.key === 'expert');
+        this._setClass(nameEl, 'text-red', tier.key === 'nightmare');
+        this._setClass(nameEl, 'text-main', tier.key !== 'normal' && tier.key !== 'expert' && tier.key !== 'nightmare');
+        nameEl.textContent = tier.name;
+
+        const metaEl = document.createElement('span');
+        metaEl.className = 'fp-diff-opt-meta kg-mono';
+        metaEl.textContent = `evo ×${tier.evoMult} · waves ×${tier.waveMult}`;
+
+        const descEl = document.createElement('span');
+        descEl.className = 'fp-diff-opt-desc text-muted';
+        descEl.textContent = tier.desc;
+
+        label.append(radio, nameEl, metaEl, descEl);
+        body.appendChild(label);
+        radios.push(radio);
+      }
+
+      const warn = document.createElement('div');
+      warn.className = 'fp-diff-warn text-amber';
+      warn.textContent = '⚠ Changing difficulty affects biter pressure immediately.';
+      body.appendChild(warn);
+
+      const errEl = document.createElement('div');
+      errEl.className = 'fp-modal-err text-red';
+      errEl.style.fontSize = '11px';
+      this._setHidden(errEl, true);
+      body.appendChild(errEl);
+
+      const foot = this._el['modal-footer'];
+      foot.textContent = '';
+
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'button';
+      applyBtn.className = 'kg-btn';
+      applyBtn.textContent = 'Apply';
+      applyBtn.addEventListener('click', () => {
+        const fail = (msg) => {
+          this._setText(errEl, msg);
+          this._setHidden(errEl, false);
+        };
+        if (typeof this.sim.setDifficulty !== 'function') {
+          fail('Difficulty API not available yet.');
+          return;
+        }
+        let ok = false;
+        try { ok = this.sim.setDifficulty(selected) === true; }
+        catch (_) { ok = false; }
+        if (!ok) {
+          fail('The simulation rejected that difficulty.');
+          return;
+        }
+        this.closeModal();
+        this.render();
+      });
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'kg-btn';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => this.closeModal());
+
+      foot.append(applyBtn, cancelBtn);
+      this._setHidden(this._el['modal-backdrop'], false);
+    }
+
+    // -----------------------------------------------------------------------
+    // v2 batch 5: production sparkline graphs (UI-only — no sim changes).
+    // Ring-buffer sampler + tiny canvas renderer. Every telemetry read and
+    // canvas API is null-guarded; a failed context hides that graph for good.
+    // -----------------------------------------------------------------------
+
+    /**
+     * Push one ring-buffer sample every ~1 sim-second. sim.js exposes no tick
+     * counter, so cadence is tracked with a render counter: render() runs at
+     * ~10 Hz (main.js UI_SYNC_INTERVAL_SEC), hence GRAPH_SAMPLE_RENDERS renders
+     * ≈ 1 sim-second at 1x. Samples are capped at GRAPH_MAX_SAMPLES (300 ≈ 5
+     * minutes at 1/s). All telemetry reads are contract-null-guarded.
+     */
+    _sampleGraphs(st, tel) {
+      this._graphRenderCount++;
+      if (this._graphRenderCount % GRAPH_SAMPLE_RENDERS !== 0) return;
+
+      const t = (tel && typeof tel === 'object') ? tel : {};
+      // Contract samples tel.evolution*100; fall back to st.evolution while the
+      // sim side hasn't landed the telemetry field (both are null-guarded).
+      const evoRaw = Number.isFinite(Number(t.evolution)) ? Number(t.evolution)
+        : (st && Number.isFinite(Number(st.evolution))) ? Number(st.evolution) : 0;
+      const sample = {
+        spm: Math.max(0, this._numOr(t.spm, 0)),
+        kwProduced: Math.max(0, this._numOr(t.kwProduced, 0)),
+        kwDemand: Math.max(0, this._numOr(t.kwDemand, 0)),
+        pollution: Math.max(0, this._numOr(t.pollutionPerMin, 0)),
+        evolution: Math.max(0, evoRaw * 100)
+      };
+      this._graphSamples.push(sample);
+      if (this._graphSamples.length > GRAPH_MAX_SAMPLES) {
+        this._graphSamples.splice(0, this._graphSamples.length - GRAPH_MAX_SAMPLES);
+      }
+    }
+
+    /** Clear the ring buffer (save wipe / prestige reset). Safe any time. */
+    clearGraphHistory() {
+      this._graphSamples.length = 0;
+      this._graphRenderCount = 0;
+    }
+
+    /** Draw sparklines for the VISIBLE tab only (cheap by design). */
+    _renderGraphs() {
+      if (this.activeTab === 'science') {
+        this._drawSparkline('graph-spm', 'spm-graph-wrap', [
+          { key: 'spm', color: GRAPH_COLORS.spm, fill: GRAPH_FILLS.spm }
+        ]);
+      } else if (this.activeTab === 'factory') {
+        this._drawSparkline('graph-power', 'power-graph-wrap', [
+          { key: 'kwProduced', color: GRAPH_COLORS.kwProduced, fill: GRAPH_FILLS.kwProduced },
+          { key: 'kwDemand', color: GRAPH_COLORS.kwDemand, fill: null }
+        ]);
+      } else if (this.activeTab === 'defense') {
+        this._drawSparkline('graph-pollution', 'pollution-graph-wrap', [
+          { key: 'pollution', color: GRAPH_COLORS.pollution, fill: GRAPH_FILLS.pollution }
+        ]);
+      }
+    }
+
+    /** Cached 2d context for a canvas; `false` when acquisition failed. */
+    _getGraphCtx(canvasId) {
+      if (canvasId in this._graphCtx) return this._graphCtx[canvasId];
+      const cv = this._el[canvasId];
+      let ctx = false;
+      try {
+        if (cv && typeof cv.getContext === 'function') ctx = cv.getContext('2d') || false;
+      } catch (_) { ctx = false; }
+      // Require the full polyline API surface — a hostile/partial stub counts
+      // as failure so the graph hides instead of crashing mid-draw.
+      if (!ctx || typeof ctx.clearRect !== 'function' || typeof ctx.beginPath !== 'function' ||
+          typeof ctx.moveTo !== 'function' || typeof ctx.lineTo !== 'function' ||
+          typeof ctx.stroke !== 'function') {
+        ctx = false;
+      }
+      this._graphCtx[canvasId] = ctx;
+      return ctx;
+    }
+
+    /**
+     * Draw one (or two) series into a small canvas: polyline + subtle fill,
+     * devicePixelRatio-aware, auto-scaled to the window min/max with a zero
+     * baseline floor. Zero-variance windows draw a flat line at mid-height;
+     * a failed context hides the wrap permanently (no crash, no flapping).
+     */
+    _drawSparkline(canvasId, wrapId, series) {
+      const cv = this._el[canvasId];
+      const wrap = this._el[wrapId];
+      if (!cv || !wrap) return;
+      if (this._graphFailed.has(canvasId)) return;
+      if (wrap.classList.contains('hidden')) return;
+      // Tab view hidden → skip drawing (e.g. switched away mid-frame)
+      const viewId = GRAPH_VIEW_OF[wrapId];
+      const view = viewId ? this._el[viewId] : null;
+      if (view && view.classList.contains('hidden')) return;
+
+      const ctx = this._getGraphCtx(canvasId);
+      if (!ctx) {
+        this._graphFailed.add(canvasId);
+        this._setHidden(wrap, true);
+        return;
+      }
+
+      const cssW = this._graphCssSize(cv, 'width', GRAPH_W);
+      const cssH = this._graphCssSize(cv, 'height', GRAPH_H);
+      const dpr = (typeof window !== 'undefined' && Number(window.devicePixelRatio) > 0)
+        ? Number(window.devicePixelRatio) : 1;
+      const bw = Math.max(1, Math.round(cssW * dpr));
+      const bh = Math.max(1, Math.round(cssH * dpr));
+      if (cv.width !== bw) cv.width = bw;
+      if (cv.height !== bh) cv.height = bh;
+      if (cv.style) {
+        if (cv.style.width !== cssW + 'px') cv.style.width = cssW + 'px';
+        if (cv.style.height !== cssH + 'px') cv.style.height = cssH + 'px';
+      }
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, bw, bh);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const samples = this._graphSamples;
+      const n = samples.length;
+      if (n === 0) return; // cleared canvas only — nothing sampled yet
+
+      const padX = 1, padTop = 2, padBottom = 2;
+      const plotW = Math.max(1, cssW - padX * 2);
+      const plotH = Math.max(1, cssH - padTop - padBottom);
+
+      for (const s of series) {
+        const vals = new Array(n);
+        let vmin = Infinity, vmax = -Infinity;
+        for (let i = 0; i < n; i++) {
+          const v = Math.max(0, this._numOr(samples[i][s.key], 0));
+          vals[i] = v;
+          if (v < vmin) vmin = v;
+          if (v > vmax) vmax = v;
+        }
+
+        ctx.beginPath();
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 1;
+
+        if (vmax === vmin) {
+          // Zero-variance window (all-equal values, single sample included)
+          // → flat line at mid-height (never divides by a zero span)
+          const midY = padTop + plotH / 2;
+          ctx.moveTo(padX, midY);
+          ctx.lineTo(padX + plotW, midY);
+          ctx.stroke();
+          continue;
+        }
+
+        // Auto-scale to the window max with a zero baseline floor (production
+        // stats are never negative) + small headroom above the peak.
+        const range = vmax * 1.1 || 1;
+        const xAt = (i) => padX + (i / (n - 1)) * plotW;
+        const yAt = (v) => padTop + plotH - (v / range) * plotH;
+
+        ctx.moveTo(xAt(0), yAt(vals[0]));
+        for (let i = 1; i < n; i++) ctx.lineTo(xAt(i), yAt(vals[i]));
+        ctx.stroke();
+
+        if (s.fill) {
+          ctx.lineTo(xAt(n - 1), padTop + plotH);
+          ctx.lineTo(xAt(0), padTop + plotH);
+          ctx.closePath();
+          ctx.fillStyle = s.fill;
+          ctx.fill();
+        }
+      }
+    }
+
+    /** CSS-px canvas dimension from the width/height attribute (fallback: default). */
+    _graphCssSize(cv, attr, dflt) {
+      let v = NaN;
+      if (cv.getAttribute) v = Number(cv.getAttribute(attr));
+      if (!Number.isFinite(v) || v <= 0) v = dflt;
+      return v;
     }
 
     // -----------------------------------------------------------------------
@@ -2751,13 +3454,18 @@
       confirmBtn.className = 'kg-btn kg-btn-danger';
       confirmBtn.textContent = 'Confirm';
       confirmBtn.addEventListener('click', () => {
+        let reset = false;
         if (typeof this.sim.doPrestige === 'function') {
           try {
-            this.sim.doPrestige();
+            reset = this.sim.doPrestige() !== false;
           } catch (err) {
             console.error('doPrestige failed:', err);
+            reset = false;
           }
         }
+        // v2 batch 5: prestige resets every production counter — drop stale
+        // sparkline samples so the 5-minute window restarts from zero.
+        if (reset) this.clearGraphHistory();
         this.closeModal();
         this.render();
         // If the reset hid the current tab (space unlocks vanish with the factory),

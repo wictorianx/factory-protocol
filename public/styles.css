@@ -509,6 +509,52 @@ body {
   opacity: 0.55;
 }
 
+/* batch 6: machine-family section headers inside building grids. Extra ~20px
+   rows inserted above each contiguous family run — they NEVER touch the fixed
+   34px .fp-bld-row heights (zero-layout-shift invariant: status changes
+   within a group still shift nothing). Spans both columns of .fp-btn-grid;
+   small-caps muted label + right-aligned meta (run count / tier hint). */
+.fp-bld-header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 20px;
+  min-height: 20px;
+  margin-top: 8px;
+  padding: 0 2px;
+  border-bottom: 1px solid var(--border-dim);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* First header in a grid hugs the controls above it (no dead margin). */
+.fp-bld-header:first-child {
+  margin-top: 0;
+}
+
+.fp-bld-header-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.fp-bld-header-meta {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
 /* Shaded whole-button active slider */
 .fp-slider-btn {
   position: relative;
@@ -1174,4 +1220,112 @@ body {
   .fp-toast-out {
     animation: none;
   }
+}
+
+/* v2 batch 5: difficulty selector + production sparklines.
+   Everything reuses the existing palette (text-* / border-* / bg-inset);
+   only the row scaffolding below is new. */
+
+/* Evolution row right-side cluster (evo value + difficulty chip) */
+.fp-evo-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Difficulty row right-side cluster (name + change link) */
+.fp-diff-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Small chip next to the evolution display (non-normal difficulty only) */
+.fp-diff-chip {
+  font-size: 10px;
+  line-height: 1.5;
+  padding: 0 5px;
+  border: 1px solid var(--border-light);
+  white-space: nowrap;
+}
+
+.fp-diff-change {
+  font-size: 11px;
+}
+
+/* Sparkline graphs (Science / Factory / Defense tabs) */
+.fp-graph-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.fp-graph-label {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.fp-graph {
+  display: block;
+  flex-shrink: 0;
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-dim);
+}
+
+.fp-graph-legend {
+  display: inline-flex;
+  gap: 8px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* Difficulty modal: radio-style tier options */
+.fp-diff-opt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-dim);
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.fp-diff-opt:hover {
+  border-color: var(--border-light);
+}
+
+.fp-diff-opt-selected {
+  border-color: var(--accent-amber);
+  background-color: rgba(217, 155, 56, 0.07);
+}
+
+.fp-diff-opt input {
+  accent-color: var(--accent-amber);
+  margin: 0;
+  cursor: pointer;
+}
+
+.fp-diff-opt-name {
+  font-weight: 600;
+  min-width: 76px;
+}
+
+.fp-diff-opt-meta {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.fp-diff-opt-desc {
+  flex-basis: 100%;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.fp-diff-warn {
+  font-size: 11px;
 }
