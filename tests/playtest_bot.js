@@ -102,6 +102,13 @@ const PACK_TO_ASSEMBLER = {
   cryogenicScience: ['assemblerCryogenicSci']
 };
 
+// v2 Batch 5: pack -> upstream jam detector. When the intermediate is
+// near-zero AND its producers exist (but can't feed — e.g. reserve-wedged),
+// stall-boosting pack assemblers is wasted spend; skip the boost.
+const STALL_JAM = {
+  redScience: { res: 'ironGear', producer: 'assemblerGear' }
+};
+
 // Full production chain for a stalled pack: pack assemblers + the intermediate
 // assemblers feeding them (green sci needs circuits; circuits need cables;
 // blue sci needs red circuits + engines; yellow needs LDS + blue circuits).
@@ -468,7 +475,26 @@ class PlaytestBot {
     // (Research can be queued before the lab exists, so gate on stock+queue,
     // not on activeResearch being null.)
     const queuedRedSci = st.handcraftQueue.reduce((n, q) => n + (q.recipe === 'redScience' ? (q.count || 0) : 0), 0);
-    if ((st.buildings.lab || 0) > 0 && (st.buildings.assemblerRedSci || 0) === 0 && (st.buildings.assemblerRedSci2 || 0) === 0
+    // v2 Batch 5 pacing fix (handcraft floor): keep hand-crafting red science
+    // while research is stalled ON RED SCIENCE — even when red-sci assemblers
+    // exist. Pre-electronics those assemblers are gear-starved (iron-plate
+    // reserve wedge — see batch-5 report) and handcrafting was the ONLY
+    // working pack source; the old "no assemblers owned" gate disabled it
+    // exactly when it was needed most (observed: 23k-tick total research
+    // freeze at steelProcessing, 63k-86k). The floor is narrowed to
+    // red-only-short stalls: a green-science shortage (military2+) must NOT
+    // trigger red-sci batches — their gear escrow strip-mines ~28 iron plates
+    // per batch away from the gear/boiler economy (observed regression when
+    // the floor fired on any stall).
+    const redSciAsmOwned = (st.buildings.assemblerRedSci || 0) > 0 || (st.buildings.assemblerRedSci2 || 0) > 0;
+    let redOnlyShort = false;
+    if (sim.telemetry.researchStalled && st.activeResearch && typeof st.activeResearch === 'string'
+        && !st.activeResearch.startsWith('inf:') && TECH_DEFS[st.activeResearch]) {
+      const shortPacks = Object.keys(TECH_DEFS[st.activeResearch].packs)
+        .filter((p) => (r[p] || 0) < TECH_DEFS[st.activeResearch].packs[p]);
+      redOnlyShort = shortPacks.length > 0 && shortPacks.every((p) => p === 'redScience');
+    }
+    if ((st.buildings.lab || 0) > 0 && (!redSciAsmOwned || redOnlyShort)
         && (r.redScience || 0) + queuedRedSci < 14) {
       if (sim.enqueueHandcraft('redScience', 14)) { a.actions.push('handcraft redScience x14'); this.stats.handcrafts++; }
     }
@@ -538,8 +564,31 @@ class PlaytestBot {
 
     // ── 3. research manager (keep research flowing) ──
     {
-      let queued = (st.activeResearch ? 1 : 0) + st.researchQueue.length;
       const unlockedTechs = new Set(sim.getUnlockedTechnologies().map(([k]) => k));
+      // v2 Batch 5 pacing fix (queue-order inversion): queueTech APPENDS, so
+      // prereq-free techs queued early (steelProcessing, tick ~30) jump ahead
+      // of prereq-gated techs that only unlock later (electronics, after
+      // automation) — the bot then researches the red-50 tech BEFORE the
+      // red-30 one (observed baseline: steelProcessing @28.6k, electronics
+      // @90.3k, a ~60k-tick pack-starved window). Rebuild [activeResearch,
+      // ...queue] into TECH_PRIORITY order whenever it inverts. Partial
+      // progress is safe: _stepResearch writes techProgress[active] every
+      // tick and queueTech restores it on re-queue. Infinite-research tokens
+      // are left in place (they only exist when the base tree is idle).
+      {
+        const cur = [...(st.activeResearch ? [st.activeResearch] : []), ...st.researchQueue]
+          .filter((k) => typeof k === 'string' && !k.startsWith('inf:'));
+        const want = TECH_PRIORITY.filter((k) => !st.tech[k] && unlockedTechs.has(k) && cur.includes(k));
+        const inverted = cur.length !== want.length || cur.some((k, i) => k !== want[i]);
+        if (inverted) {
+          if (st.activeResearch) st.techProgress[st.activeResearch] = st.researchProgressSec;
+          st.activeResearch = null;
+          st.researchProgressSec = 0;
+          st.researchQueue = st.researchQueue.filter((k) => typeof k === 'string' && k.startsWith('inf:'));
+          a.actions.push('requeue-research(priority)');
+        }
+      }
+      let queued = (st.activeResearch ? 1 : 0) + st.researchQueue.length;
       for (const k of TECH_PRIORITY) {
         if (queued >= 8) break;
         if (st.tech[k]) continue;
@@ -586,6 +635,14 @@ class PlaytestBot {
           // Only boost packs that are genuinely short — buying assemblers for
           // an already-stocked pack wastes iron on machines that pile up junk.
           if ((st.resources[p] || 0) >= 100) continue;
+          // v2 Batch 5 pacing fix (jam-aware stall boost): skip a pack whose
+          // input chain is jammed upstream — more pack assemblers can't run
+          // without their intermediates. Observed: 24 red-sci assemblers sat
+          // idle 20k+ ticks (gear-starved by the iron-plate reserve wedge)
+          // while each purchase strip-mined ~27 iron plates and ~300 ticks of
+          // handcraft escrow time away from the working handcraft floor.
+          const jam = STALL_JAM[p];
+          if (jam && (st.resources[jam.res] || 0) < 10 && (st.buildings[jam.producer] || 0) > 0) continue;
           for (const ak of (STALL_CHAIN[p] || PACK_TO_ASSEMBLER[p] || [])) {
             if (boosts >= 4) break;
             const def = BUILDING_DEFS[ak];
@@ -687,6 +744,20 @@ class PlaytestBot {
     // ── 5. power manager (emergency beyond wish-list targets) ──
     const tel = sim.telemetry;
     if (tel.kwDemand > 0 && tel.powerSat < 0.9) {
+      // v2 Batch 5 pacing fix (power emergency — stone rationing): brick
+      // furnaces eat ~4-5 raw stone/s flat-out, and raw stone never reaches
+      // the 5 a Boiler needs — observed 2,334 failed boiler purchases while
+      // powerSat sat at ~0.10 for 130k ticks (research/production at 10%,
+      // solar never reachable). Halt bricks during a brownout so stone
+      // recovers for boilers; the stockpile governor restores them once
+      // stoneBrick dips below its target again (self-healing).
+      for (const bk of ['stoneFurnaceBrick', 'steelFurnaceBrick']) {
+        const brickAct = sim.getActiveBuildingCount(bk);
+        if (brickAct > 0) {
+          sim.adjustBuildingActive(bk, -brickAct);
+          a.actions.push('power-ration bricks(' + bk + ' x' + brickAct + ')');
+        }
+      }
       if (!savings && unlocked.has('nuclearReactor') && sim.buyBuilding('nuclearReactor', 1)) { a.actions.push('power nuclear x1'); this.stats.buys++; }
       else if (!savings && unlocked.has('solarPanel') && sim.buyBuilding('solarPanel', 5)) { a.actions.push('power solar x5'); this.stats.buys += 5; }
       else if (unlocked.has('steamPowerUnit') && (st.buildings.steamPowerUnit || 0) < 30 && sim.buyBuilding('steamPowerUnit', 1)) { a.actions.push('power boiler x1'); this.stats.buys++; }
@@ -1294,6 +1365,8 @@ function scenarioA(opts) {
   const hashBefore = simHash();
   const t0 = Date.now();
   const sim = new FactorySimulation();
+  // v2 Batch 5: --difficulty=<key> pressure runs (e.g. nightmare soak)
+  if (opts.difficulty) sim.setDifficulty(opts.difficulty);
   const bot = new PlaytestBot();
   const det = new Detectors('A');
   det._bot = bot;
@@ -2044,6 +2117,8 @@ function scenarioF(opts) {
   try {
     // ---- F1: no-defense breach probe ----
     const sim = new FactorySimulation();
+    // v2 Batch 5: --difficulty=<key> pressure runs (max biter pressure soak)
+    if (opts.difficulty) sim.setDifficulty(opts.difficulty);
     const bot = new PlaytestBot({ noDefense: true });
     const det = new Detectors('F');
     det._bot = bot;
@@ -2523,7 +2598,9 @@ function main() {
   const scenarioArgs = args.filter(a => /^[ABCDEF]$/.test(a));
   const run = scenarioArgs.length ? scenarioArgs : ['A', 'B', 'C', 'D', 'E', 'F'];
 
+  const diffArg = args.find(x => x.startsWith('--difficulty='));
   const opts = {
+    difficulty: diffArg ? diffArg.split('=')[1] : undefined,
     ticksA: optNum('ticks') || (quick ? 30000 : 300000),
     // First rocket projects ~700-850k ticks with optimal bot play (steel/LDS
     // pacing), so prestige cycles get a 1.2M cap. This pacing itself is a

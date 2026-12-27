@@ -7,7 +7,10 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const suites = [
+// Preferred execution order (sim first for fast failure detection). Any
+// other *_test.js file in this directory is AUTO-DISCOVERED and appended
+// alphabetically, so new suites self-register without editing this file.
+const preferred = [
   // Simulation engine (pure Node, no DOM)
   'sim_smoke.js',
   'sim_audit.js',
@@ -17,6 +20,7 @@ const suites = [
   'batch2_sim_test.js',
   'batch3_sim_test.js',
   'batch4_sim_test.js',
+  'batch5_sim_test.js',
   // UI layer (real index.html + sim.js + ui.js on a patched minimal DOM)
   'id_crosscheck.js',
   'api_probe.js',
@@ -26,8 +30,17 @@ const suites = [
   'batch2_ui_test.js',
   'batch3_ui_test.js',
   'batch4_ui_test.js',
+  'batch5_ui_test.js',
   'edge_test.js'
 ];
+
+const discovered = fs.readdirSync(__dirname)
+  .filter((f) => f.endsWith('_test.js') && !preferred.includes(f))
+  .sort();
+const suites = [...preferred, ...discovered];
+if (discovered.length > 0) {
+  console.log(`(auto-discovered suites: ${discovered.join(', ')})`);
+}
 
 let failed = 0;
 let skipped = 0;

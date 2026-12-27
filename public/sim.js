@@ -1115,7 +1115,13 @@
     steelProcessing: {
       name: 'Steel Processing',
       desc: 'Unlocks Steel Plates, Steel Furnaces (2x speed), and Steel Warehouses.',
-      packs: { redScience: 50 }, timeSec: 20, prereqs: []
+      // v2 Batch 5 pacing fix: 50 -> 30 red science. Playtest evidence: the
+      // 50-pack cost landed entirely in the pack-starved pre-electronics era
+      // (red-sci throughput ~0.05-0.2/s there) and produced a ~20k-tick
+      // no-progress window around this tech. 30 matches Electronics (the
+      // tech-4 cost in the same era) — tech 5 no longer costs more than
+      // tech 4. See the batch-5 report for the full investigation.
+      packs: { redScience: 30 }, timeSec: 20, prereqs: []
     },
     military2: {
       name: 'Military 2',
@@ -1352,6 +1358,41 @@
   ];
 
   // =========================================================================
+  // 5b. DIFFICULTY MODES (v2 Batch 5)
+  // =========================================================================
+  // Biter-pressure tiers, keyed by st.difficulty. evoMult scales the evolution
+  // accrual rate in _stepBiters; waveMult scales the computed wave strength
+  // AFTER the existing nest scaling. 'normal' is exactly the pre-Batch-5
+  // behavior (both multipliers 1.0 — IEEE multiplication by 1.0 is exact).
+  //
+  // Reward note: difficulty is a pressure modifier ONLY — no rewards,
+  // achievements, or prestige bonuses are tied to it (deliberately kept out
+  // of scope for Batch 5; see the batch report for the proposal discussion).
+  const DIFFICULTY_DEFS = {
+    normal: {
+      key: 'normal',
+      name: 'Normal',
+      desc: 'Standard biter pressure.',
+      evoMult: 1.0,
+      waveMult: 1.0
+    },
+    expert: {
+      key: 'expert',
+      name: 'Expert',
+      desc: 'Biters evolve 50% faster and hit 25% harder.',
+      evoMult: 1.5,
+      waveMult: 1.25
+    },
+    nightmare: {
+      key: 'nightmare',
+      name: 'Nightmare',
+      desc: 'Biters evolve 2.2x faster and hit 60% harder. For veteran factory commanders.',
+      evoMult: 2.2,
+      waveMult: 1.6
+    }
+  };
+
+  // =========================================================================
   // 6. SIMULATION CLASS (ZERO DOM ACCESS)
   // =========================================================================
   class FactorySimulation {
@@ -1475,6 +1516,10 @@
         evoH: 0,
         evolution: 0,
         waveProgress: 0,
+        // v2 Batch 5: biter-pressure tier (DIFFICULTY_DEFS key). Player
+        // preference — survives prestige (see doPrestige). Unknown/missing
+        // values are sanitized to 'normal' in importState.
+        difficulty: 'normal',
         damageLevel: 0, // 0-100 scale (0 = no damage, 100 = completely destroyed)
         damaged: false, // Legacy flag for backward compatibility
         wallHP: 0, // Current total wall integrity (0 = no walls standing)
@@ -1599,6 +1644,13 @@
       st.evoH = Math.max(0, numOr(st.evoH, 0, 0, Infinity));
       st.evolution = numOr(st.evolution, 0, 0, 1);
       st.waveProgress = numOr(st.waveProgress, 0, 0, 100);
+      // v2 Batch 5: difficulty — keep only real DIFFICULTY_DEFS keys. Old
+      // saves (pre-difficulty), hand-edited junk, and prototype-chain traps
+      // ('toString'/'constructor') all fall back to 'normal'.
+      st.difficulty = typeof st.difficulty === 'string' &&
+        Object.prototype.hasOwnProperty.call(DIFFICULTY_DEFS, st.difficulty)
+        ? st.difficulty
+        : 'normal';
       st.researchProgressSec = Math.max(0, numOr(st.researchProgressSec, 0, 0, Infinity));
       st.handcraftProgress = Math.max(0, numOr(st.handcraftProgress, 0, 0, Infinity));
       st.boilerFuelKJ = Math.max(0, numOr(st.boilerFuelKJ, 0, 0, Infinity));
@@ -1864,6 +1916,9 @@
       // v2 Batch 4: the endgame flag (and its achievement) survive prestige —
       // +5% production is a lifetime accomplishment, not a run reward.
       fresh.protocolComplete = !!st.protocolComplete;
+      // v2 Batch 5: difficulty is a player preference, not factory progress —
+      // it survives the escape pod (getDifficultyInfo guarantees a valid key).
+      fresh.difficulty = this.getDifficultyInfo().key;
       fresh.prestigeCount = (st.prestigeCount || 0) + 1;
       fresh.prestigePoints = (st.prestigePoints || 0) + gained;
       fresh.lastSaveTime = st.lastSaveTime !== undefined ? st.lastSaveTime : Date.now();
@@ -4210,12 +4265,55 @@
       return { spm: tickPacks * tps * 60, stalled: false };
     }
 
+    // -----------------------------------------------------------------------
+    // Difficulty modes (v2 Batch 5)
+    // -----------------------------------------------------------------------
+
+    // Set the biter-pressure tier. Only real DIFFICULTY_DEFS keys are
+    // accepted (prototype-chain traps like 'toString' rejected); changing
+    // mid-game is allowed and takes effect from the next tick. Logs only on
+    // an actual change (re-selecting the current tier is a silent no-op so
+    // UI refreshes never spam the log). Returns true on success, false for
+    // invalid keys.
+    setDifficulty(key) {
+      if (typeof key !== 'string' ||
+          !Object.prototype.hasOwnProperty.call(DIFFICULTY_DEFS, key)) return false;
+      const st = this.state;
+      if (st.difficulty === key) return true;
+      st.difficulty = key;
+      this.addLog(`Difficulty set to ${DIFFICULTY_DEFS[key].name}. Biter pressure adjusted.`, 'info');
+      return true;
+    }
+
+    // Current tier definition as a shallow copy INCLUDING `key` — callers
+    // (UI) can read/mutate it without touching the shared DIFFICULTY_DEFS
+    // table. Missing/corrupt st.difficulty falls back to 'normal', so this
+    // always returns a valid object.
+    getDifficultyInfo() {
+      const st = this.state;
+      const key = st && typeof st.difficulty === 'string' &&
+        Object.prototype.hasOwnProperty.call(DIFFICULTY_DEFS, st.difficulty)
+        ? st.difficulty
+        : 'normal';
+      return { ...DIFFICULTY_DEFS[key], key };
+    }
+
     _stepBiters(totalPollutionPerMin, powerSat, dt) {
       const st = this.state;
       const prevEvo = st.evolution;
       const pollutionThisTick = (totalPollutionPerMin / 60) * dt;
+      // v2 Batch 5: difficulty multipliers. normal = 1.0/1.0, which is exact
+      // under IEEE multiplication (x * 1.0 === x) — normal mode stays
+      // byte-identical to pre-Batch-5 behavior. hasOwnProperty guard (not a
+      // truthy lookup) so hand-edited states can't hit Object.prototype
+      // members like 'toString'.
+      const diffDef = typeof st.difficulty === 'string' &&
+        Object.prototype.hasOwnProperty.call(DIFFICULTY_DEFS, st.difficulty)
+        ? DIFFICULTY_DEFS[st.difficulty]
+        : DIFFICULTY_DEFS.normal;
       if (pollutionThisTick > 0 || st.evoH > 0) {
-        st.evoH += 0.000002 * dt + 0.0000005 * pollutionThisTick;
+        // evoMult scales the ENTIRE accrual rate (time term + pollution term)
+        st.evoH += (0.000002 * dt + 0.0000005 * pollutionThisTick) * diffDef.evoMult;
         st.evolution = 1 - Math.exp(-st.evoH);
       }
 
@@ -4239,8 +4337,9 @@
         st.waveProgress += pollutionThisTick * (0.09 + st.evolution * 0.45);
         if (st.waveProgress >= 100) {
           st.waveProgress = 0;
-          // Each surviving biter nest makes waves 12% stronger
-          const waveStrength = (10 + Math.pow(st.evolution * 100, 1.35)) * (1 + (st.nests || 0) * 0.12);
+          // Each surviving biter nest makes waves 12% stronger; the v2
+          // Batch 5 difficulty waveMult is applied LAST (after nest scaling).
+          const waveStrength = (10 + Math.pow(st.evolution * 100, 1.35)) * (1 + (st.nests || 0) * 0.12) * diffDef.waveMult;
           const physMult = 1 + 0.15 * (st.infiniteTech.physDamage || 0) + 0.15 * (st.infiniteTech.promethiumMastery || 0);
           const turrets = this.getActiveBuildingCount('gunTurret');
           const lasers = this.getActiveBuildingCount('laserTurret');
@@ -4395,6 +4494,7 @@
     TECH_DEFS,
     INFINITE_TECH_DEFS,
     ACHIEVEMENT_DEFS,
+    DIFFICULTY_DEFS,
     FactorySimulation
   };
 }));
