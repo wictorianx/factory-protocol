@@ -18,6 +18,10 @@
       <span id="top-power" class="fp-stat kg-mono hidden">
         Power: <span id="top-power-val" class="text-bright">0 / 0 kW</span>
       </span>
+      <span id="top-grid" class="fp-stat kg-mono fp-grid-chip hidden" title="Stored energy in accumulators">
+        Grid: <span id="top-grid-val" class="text-bright">0 / 0 MJ (0%)</span>
+        <span class="fp-grid-track"><span id="top-grid-bar" class="fp-progress-fill fp-progress-blue"></span></span>
+      </span>
       <span id="top-coal-burn" class="fp-stat kg-mono hidden">
         Coal burn: <span id="top-coal-val" class="text-bright">0.00/s</span>
       </span>
@@ -358,6 +362,9 @@
     <div id="tt-desc" class="fp-tt-desc"></div>
     <div id="tt-costs" class="fp-tt-costs kg-mono"></div>
   </div>
+
+  <!-- v2 batch 4: Achievement & protocol-completion toast stack (fixed top-right) -->
+  <div id="toast-stack" class="fp-toast-stack" aria-live="polite"></div>
 
   <!-- Modal for Export / Import / Reset -->
   <div id="modal-backdrop" class="fp-modal-backdrop hidden">

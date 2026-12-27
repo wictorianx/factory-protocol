@@ -13,6 +13,12 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  // v2 batch 4: toast timing / visibility limits
+  const TOAST_DURATION_MS = 5000;        // achievement toasts
+  const PROTOCOL_TOAST_DURATION_MS = 8000; // protocol-complete celebration
+  const TOAST_EXIT_MS = 220;             // fade-out animation before DOM removal
+  const TOAST_MAX_VISIBLE = 3;           // excess unlocks queue behind these
+
   class FactoryUI {
     constructor(sim, callbacks) {
       this.sim = sim;
@@ -27,6 +33,18 @@
       this._lastQueueKey = '';
       this._activeTooltipTarget = null;
       this._tooltipMap = new WeakMap();
+
+      // v2 batch 4: milestone toast watchers. `null` = not yet seeded; the
+      // first render() seeds the remembered sets from the loaded state so
+      // pre-earned achievements / an already-complete protocol never spam
+      // toasts — only genuine mid-session flips do. Prestige preserves
+      // achievements, so a reset that keeps them produces no new ids and no
+      // toasts (the remembered-set diff handles it).
+      this._achSeen = null;
+      this._protocolSeen = null;
+      this._toasts = [];        // visible toast bookkeeping [{ id, el, timer, removeTimer }]
+      this._toastQueue = [];    // queued toast options (max-visible overflow)
+      this._toastSeq = 0;
 
       // Keyed DOM caches so active elements are never destroyed mid-click
       this._cache = {
@@ -52,7 +70,8 @@
 
     _collectElements() {
       const ids = [
-        'top-power', 'top-power-val', 'top-coal-burn', 'top-coal-val',
+        'top-power', 'top-power-val', 'top-grid', 'top-grid-val', 'top-grid-bar',
+        'top-coal-burn', 'top-coal-val',
         'top-evo', 'top-evo-val', 'top-rockets', 'top-rockets-val', 'top-low-fuel', 'top-damaged', 'top-damaged-val', 'btn-top-repair',
         'speed-controls', 'btn-save', 'btn-export', 'btn-wipe', 'btn-hotkeys', 'btn-achievements',
         'bus-indicator', 'resource-ledger', 'patch-section', 'patch-ledger',
@@ -81,6 +100,7 @@
         'queue-head-label', 'queue-head-pct', 'queue-head-bar', 'queue-next-line',
         'btn-clear-log', 'event-log',
         'kg-tooltip', 'tt-title', 'tt-desc', 'tt-costs',
+        'toast-stack',
         'modal-backdrop', 'modal-title', 'modal-body', 'modal-footer', 'btn-modal-close'
       ];
       const map = {};
@@ -316,6 +336,12 @@
       const tel = this.sim.telemetry;
       const unlocks = this.sim.getUnlockState();
 
+      // v2 batch 4: mid-session milestone watchers (toast stack). Cheap set
+      // diffs; the very first render after load only seeds the remembered
+      // sets, so loaded saves never spam toasts.
+      this._watchAchievementToasts(st);
+      this._watchProtocolToast(st);
+
       this._renderTopBar(st, tel, unlocks);
       this._renderAchievementsButton();
       this._renderTabs(unlocks);
@@ -363,6 +389,31 @@
         this._setClass(pEl, 'text-red', tel.powerSat < 0.99);
         this._setClass(pEl, 'text-green', tel.powerSat >= 0.99);
         this._setClass(pEl, 'text-bright', false);
+      }
+
+      // v2 batch 4: accumulator grid storage readout. Contract APIs are
+      // null-guarded (sim.js may lag): shown only once a capacity exists
+      // (accumulators built); kJ → MJ display at one decimal.
+      const gridEl = this._el['top-grid'];
+      if (gridEl) {
+        const capKJ = this._getAccumulatorCapacitySafe(tel);
+        const showGrid = capKJ > 0;
+        this._setHidden(gridEl, !showGrid);
+        if (showGrid) {
+          const storedKJ = (tel && Number.isFinite(tel.storedEnergyKJ)) ? Math.max(0, tel.storedEnergyKJ) : 0;
+          let pct = (tel && Number.isFinite(tel.energyStoragePct)) ? tel.energyStoragePct : NaN;
+          if (!Number.isFinite(pct)) pct = (storedKJ / capKJ) * 100;
+          pct = Math.max(0, Math.min(100, pct));
+          const valEl = this._el['top-grid-val'];
+          if (valEl) {
+            this._setText(valEl, `${(storedKJ / 1000).toFixed(1)} / ${(capKJ / 1000).toFixed(1)} MJ (${pct.toFixed(0)}%)`);
+          }
+          const bar = this._el['top-grid-bar'];
+          if (bar) {
+            const wStr = `${pct}%`;
+            if (bar.style.width !== wStr) bar.style.width = wStr;
+          }
+        }
       }
 
       this._setHidden(this._el['top-coal-burn'], tel.coalBurnPerSec <= 0.001);
@@ -1826,6 +1877,168 @@
         btn.title = can
           ? `Reset your factory for +${avail} permanent point(s), +10% production each. Achievements kept.`
           : 'Requires: 1 rocket launched + 1 prestige point';
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // v2 batch 4: accumulator grid storage + milestone toasts.
+    // Every new sim API (getAccumulatorCapacity / tel.storedEnergy* /
+    // tel.energyStoragePct / st.protocolComplete) is contract-null-guarded —
+    // sim.js may land these mid-session, so every read degrades gracefully.
+    // -----------------------------------------------------------------------
+
+    /**
+     * Total accumulator capacity in kJ. Prefers sim.getAccumulatorCapacity()
+     * (contract: 0 when none); falls back to tel.storedEnergyCapacity when
+     * the API is absent, throws, or returns garbage. Never negative/NaN.
+     */
+    _getAccumulatorCapacitySafe(tel) {
+      let cap = NaN;
+      if (typeof this.sim.getAccumulatorCapacity === 'function') {
+        try { cap = Number(this.sim.getAccumulatorCapacity()); } catch (_) { cap = NaN; }
+      }
+      if (!Number.isFinite(cap) || cap < 0) {
+        cap = (tel && Number.isFinite(tel.storedEnergyCapacity)) ? Math.max(0, tel.storedEnergyCapacity) : 0;
+      }
+      return Math.max(0, cap);
+    }
+
+    /**
+     * Currently-earned achievements as Map<id, {id, name, desc}>. Source of
+     * truth is sim.getAchievementList() (name/desc included); falls back to
+     * the raw st.achievements timestamp map when that API is unavailable.
+     */
+    _getEarnedAchievementMap(st) {
+      const map = new Map();
+      const list = this._getAchievementList();
+      if (list) {
+        for (const a of list) {
+          if (a && a.earned && typeof a.id === 'string' && a.id) map.set(a.id, a);
+        }
+        return map;
+      }
+      const ach = (st && st.achievements && typeof st.achievements === 'object') ? st.achievements : {};
+      for (const k of Object.keys(ach)) {
+        if (ach[k]) map.set(k, { id: k, name: k, desc: '' });
+      }
+      return map;
+    }
+
+    /**
+     * Achievement toast watcher (called every render). Diffs the earned-id
+     * set against the remembered set; ids new since the last check toast.
+     * The first call only seeds (loaded saves / first boot are silent), and
+     * a prestige reset that preserves achievements yields no new ids — so
+     * it never re-toasts preserved unlocks.
+     */
+    _watchAchievementToasts(st) {
+      const current = this._getEarnedAchievementMap(st);
+      if (this._achSeen === null) {
+        this._achSeen = new Set(current.keys());
+        return;
+      }
+      for (const [id, ach] of current) {
+        if (this._achSeen.has(id)) continue;
+        this._achSeen.add(id);
+        this._pushToast({
+          title: `🏆 ${ach.name || id}`,
+          desc: (ach.desc && typeof ach.desc === 'string') ? ach.desc : '',
+          duration: TOAST_DURATION_MS
+        });
+      }
+    }
+
+    /**
+     * Protocol-complete watcher: celebrates the mid-session flip of
+     * st.protocolComplete with a gold-toned banner. Seeded on first render
+     * (an already-complete loaded save stays silent); re-arms when the flag
+     * drops (wipe) so re-completion can celebrate again. The +5% production
+     * bonus itself lives inside sim.getProductionMult() — the prestige
+     * panel renders it via that API, so no separate UI math is needed.
+     */
+    _watchProtocolToast(st) {
+      const done = !!(st && st.protocolComplete);
+      if (this._protocolSeen === null) {
+        this._protocolSeen = done;
+        return;
+      }
+      if (done && !this._protocolSeen) {
+        this._protocolSeen = true;
+        this._pushToast({
+          title: 'THE PROTOCOL IS COMPLETE — +5% permanent production.',
+          gold: true,
+          duration: PROTOCOL_TOAST_DURATION_MS
+        });
+      } else if (!done) {
+        this._protocolSeen = false;
+      }
+    }
+
+    /** Queue or show a toast. Overflow beyond TOAST_MAX_VISIBLE queues. */
+    _pushToast(opts) {
+      if (!this._el['toast-stack'] || !opts || !opts.title) return;
+      if (this._toasts.length >= TOAST_MAX_VISIBLE) {
+        this._toastQueue.push(opts);
+        return;
+      }
+      this._spawnToast(opts);
+    }
+
+    _spawnToast(opts) {
+      const stack = this._el['toast-stack'];
+      if (!stack) return;
+      const id = ++this._toastSeq;
+
+      const el = document.createElement('div');
+      el.className = 'fp-toast' + (opts.gold ? ' fp-toast-gold' : '');
+      const titleEl = document.createElement('div');
+      titleEl.className = 'fp-toast-title';
+      titleEl.textContent = opts.title;
+      el.appendChild(titleEl);
+      if (opts.desc) {
+        const descEl = document.createElement('div');
+        descEl.className = 'fp-toast-desc';
+        descEl.textContent = opts.desc;
+        el.appendChild(descEl);
+      }
+      // Click-to-dismiss
+      el.addEventListener('click', () => this._dismissToast(id));
+
+      // insertBefore(el, null) === appendChild in real DOM and keeps
+      // parentNode in sync under the test-DOM patch, so el.remove() works.
+      stack.insertBefore(el, null);
+
+      const entry = { id, el, timer: null, removeTimer: null };
+      this._toasts.push(entry);
+      const dur = Number(opts.duration);
+      entry.timer = setTimeout(() => this._dismissToast(id), Number.isFinite(dur) && dur > 0 ? dur : TOAST_DURATION_MS);
+    }
+
+    /**
+     * Dismiss a toast by id (timer expiry or click). Idempotent; frees the
+     * visible slot immediately so a queued toast slides in while this one
+     * fades out. The DOM removal itself waits for the exit animation.
+     */
+    _dismissToast(id) {
+      const idx = this._toasts.findIndex((t) => t.id === id);
+      if (idx < 0) return;
+      const [entry] = this._toasts.splice(idx, 1);
+      if (entry.timer != null) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      if (this._toastQueue.length > 0) this._spawnToast(this._toastQueue.shift());
+      entry.el.classList.add('fp-toast-out');
+      entry.removeTimer = setTimeout(() => this._removeToastEl(entry.el), TOAST_EXIT_MS);
+    }
+
+    _removeToastEl(el) {
+      if (!el) return;
+      if (typeof el.remove === 'function') { el.remove(); return; }
+      const parent = el.parentNode;
+      if (parent && Array.isArray(parent.childNodes)) {
+        const i = parent.childNodes.indexOf(el);
+        if (i >= 0) parent.childNodes.splice(i, 1);
       }
     }
 

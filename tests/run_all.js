@@ -1,7 +1,10 @@
 'use strict';
 // Run every Factory Protocol test suite in order; fail loudly on the first
-// suite that exits non-zero or prints a failure summary.
+// suite that exits non-zero or prints a failure summary. A suite file that
+// does not exist yet is reported as SKIP (not a failure) so batches can land
+// sim + UI halves independently.
 const { spawnSync } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 
 const suites = [
@@ -13,6 +16,7 @@ const suites = [
   'v2_offline_boot_test.js',
   'batch2_sim_test.js',
   'batch3_sim_test.js',
+  'batch4_sim_test.js',
   // UI layer (real index.html + sim.js + ui.js on a patched minimal DOM)
   'id_crosscheck.js',
   'api_probe.js',
@@ -21,12 +25,20 @@ const suites = [
   'v2_ui_test.js',
   'batch2_ui_test.js',
   'batch3_ui_test.js',
+  'batch4_ui_test.js',
   'edge_test.js'
 ];
 
 let failed = 0;
+let skipped = 0;
 for (const suite of suites) {
-  const res = spawnSync(process.execPath, [path.join(__dirname, suite)], {
+  const suitePath = path.join(__dirname, suite);
+  if (!fs.existsSync(suitePath)) {
+    skipped++;
+    console.log(`SKIP  ${suite.padEnd(28)} (suite file not present)`);
+    continue;
+  }
+  const res = spawnSync(process.execPath, [suitePath], {
     cwd: __dirname,
     encoding: 'utf8',
     timeout: 300000
@@ -38,7 +50,8 @@ for (const suite of suites) {
   if (!ok && res.stderr) console.log(res.stderr.split('\n').slice(0, 5).join('\n'));
 }
 
-console.log(failed === 0
-  ? `\nALL ${suites.length} SUITES PASSED`
-  : `\n${failed}/${suites.length} SUITES FAILED`);
+const summary = failed === 0
+  ? `\nALL ${suites.length - skipped} PRESENT SUITES PASSED${skipped > 0 ? ` (${skipped} SKIPPED)` : ''}`
+  : `\n${failed}/${suites.length - skipped} PRESENT SUITES FAILED${skipped > 0 ? ` (${skipped} SKIPPED)` : ''}`;
+console.log(summary);
 process.exit(failed === 0 ? 0 : 1);

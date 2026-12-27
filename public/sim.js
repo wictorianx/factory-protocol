@@ -114,6 +114,19 @@
     lithium: 1000000
   };
 
+  // v2 Batch 4: energy storage — kJ held per ACTIVE Accumulator.
+  // Rationale: a typical mid-game grid (electric drills/furnaces/assemblers/
+  // labs + scrubbers) draws a few hundred kW (~250-500 kW). 300,000 kJ
+  // (300 MJ) therefore buffers ~10-20 minutes of that demand per unit:
+  //   500 kW deficit -> 600 s (10 min) of cover
+  //   300 kW deficit -> 1000 s (16.7 min)
+  //   250 kW deficit -> 1200 s (20 min)
+  // Enough to ride out boiler fuel gaps or solar lulls without trivializing
+  // the grid. Charging: surplus kW x seconds (capped at total capacity).
+  // Discharging: at most the CURRENT deficit x seconds — an accumulator can
+  // never dump more than the grid is actually missing (no feedback loops).
+  const ACCUMULATOR_KJ = 300000;
+
   // =========================================================================
   // 2. RESOURCES & RECIPES
   // =========================================================================
@@ -726,6 +739,17 @@
       reqTech: 'solarEnergy',
       role: 'solar', kwOut: 60
     },
+    accumulator: {
+      name: 'Accumulator',
+      tab: 'factory', cat: 'power',
+      desc: 'Stores surplus power (300 MJ) and discharges during brownouts. Place near demand.',
+      cost: { ironPlate: 10, copperPlate: 10, plasticBar: 5 },
+      reqTech: 'solarEnergy',
+      // v2 Batch 4: passive energy storage — no kwDraw, no pollution, no
+      // recipe. Capacity/charge/discharge live in _stepPowerAndFuel +
+      // getAccumulatorCapacity (ACCUMULATOR_KJ per active unit).
+      role: 'accumulator'
+    },
     nuclearReactor: {
       name: 'Nuclear Reactor (40 MW)',
       tab: 'factory', cat: 'power',
@@ -1320,7 +1344,11 @@
     { id: 'scientist',       name: 'Scientist',          desc: 'Complete 25 technologies.' },
     { id: 'millionaire',     name: 'Millionaire',        desc: 'Hold 10,000+ of any single resource.' },
     { id: 'survivor',        name: 'Survivor',           desc: 'Survive 25 repelled biter waves.' },
-    { id: 'ascension',       name: 'Ascension',          desc: 'Launch a New Escape Pod (prestige).' }
+    { id: 'ascension',       name: 'Ascension',          desc: 'Launch a New Escape Pod (prestige).' },
+    // v2 Batch 4: endgame goal. Unlocking ALSO sets st.protocolComplete
+    // (grants a permanent +5% production bonus via getProductionMult, and
+    // survives prestige like any achievement).
+    { id: 'protocol_complete', name: 'Protocol Complete', desc: 'Reach Promethium Mastery 5 and launch 10 rockets — master the factory.' }
   ];
 
   // =========================================================================
@@ -1383,7 +1411,12 @@
         researchStalled: false,
         busThroughputUsed: 0,
         // v2 Batch 2: true when crudeOil >= 95% of its storage cap
-        oilOverflow: false
+        oilOverflow: false,
+        // v2 Batch 4: accumulator energy storage (kJ stored, kJ capacity,
+        // 0-100 pct — 0 when there is no accumulator capacity)
+        storedEnergyKJ: 0,
+        storedEnergyCapacity: 0,
+        energyStoragePct: 0
       };
     }
 
@@ -1422,6 +1455,8 @@
         burnerFuelKJ: 0,
         reactorFuelKJ: 0,
         fusionFuelKJ: 0,
+        // v2 Batch 4: energy stored in Accumulators (kJ; 0..getAccumulatorCapacity())
+        storedEnergyKJ: 0,
         beltTier: 0,
         busLanes: 1,
         busAlloc: { ore: 1 },
@@ -1459,6 +1494,10 @@
         // v2: prestige ("New Escape Pod") — permanent production multiplier
         prestigeCount: 0,
         prestigePoints: 0,
+        // v2 Batch 4: endgame goal flag — set when the 'protocol_complete'
+        // achievement unlocks; grants +5% permanent production (persists
+        // through prestige).
+        protocolComplete: false,
         // v2: persisted net-rate snapshot for offline progress on fresh boot
         lastRates: {},
         logs: [
@@ -1633,6 +1672,20 @@
         }
       }
 
+      // v2 Batch 4: stored-energy + endgame-flag hygiene. storedEnergyKJ is
+      // clamped to [0, accumulator capacity] — old saves (pre-accumulator)
+      // keep the 0 default via the spread; hand-edited values (negative,
+      // over-cap, NaN) are clamped like everything else. Runs AFTER the
+      // activeBuildings defaults above so the capacity reflects owned units.
+      // protocolComplete coerces to a strict boolean (corrupt truthy junk
+      // like the string "false" still becomes true — matches the !! pattern
+      // used for crafterLoaded above).
+      st.storedEnergyKJ = Math.max(
+        0,
+        Math.min(this.getAccumulatorCapacity(), numOr(st.storedEnergyKJ, 0, 0, Infinity))
+      );
+      st.protocolComplete = !!parsed.protocolComplete;
+
       // v2 Batch 3: rail lines — keep only well-formed entries (known
       // RESOURCE_DEFS ore, unique per line), coerce trains to a non-negative
       // int clamped to the cargo trains actually owned (a hand-edited save
@@ -1786,9 +1839,13 @@
     }
 
     // Prestige multiplier: +10% global production per prestige point.
+    // v2 Batch 4: +5% permanent bonus once the endgame goal is earned
+    // (st.protocolComplete, set with the 'protocol_complete' achievement;
+    // persists through prestige — see doPrestige).
     getProductionMult() {
-      const pts = Number(this.state.prestigePoints) || 0;
-      return 1 + 0.10 * Math.max(0, pts);
+      const st = this.state;
+      const pts = Number(st.prestigePoints) || 0;
+      return 1 + 0.10 * Math.max(0, pts) + (st.protocolComplete ? 0.05 : 0);
     }
 
     canPrestige() {
@@ -1804,6 +1861,9 @@
       const gained = this.prestigePointsAvailable();
       const fresh = this.getInitialState();
       fresh.achievements = st.achievements || {};
+      // v2 Batch 4: the endgame flag (and its achievement) survive prestige —
+      // +5% production is a lifetime accomplishment, not a run reward.
+      fresh.protocolComplete = !!st.protocolComplete;
       fresh.prestigeCount = (st.prestigeCount || 0) + 1;
       fresh.prestigePoints = (st.prestigePoints || 0) + gained;
       fresh.lastSaveTime = st.lastSaveTime !== undefined ? st.lastSaveTime : Date.now();
@@ -1864,13 +1924,23 @@
         scientist: (stats.techsCompleted || 0) >= 25,
         millionaire: maxResource >= 10000,
         survivor: (stats.wavesRepelled || 0) >= 25,
-        ascension: (st.prestigeCount || 0) >= 1
+        ascension: (st.prestigeCount || 0) >= 1,
+        // v2 Batch 4: endgame goal — Promethium Mastery 5 + 10 rockets
+        protocol_complete:
+          (st.infiniteTech.promethiumMastery || 0) >= 5 &&
+          (st.rocketsLaunched || 0) >= 10
       };
 
       for (const def of pending) {
         if (conditions[def.id]) {
           earned[def.id] = Date.now();
           this.addLog(`Achievement unlocked: ${def.name}!`, 'tech');
+          // v2 Batch 4: the endgame achievement ALSO flips the persistent
+          // flag that grants the +5% permanent production bonus.
+          if (def.id === 'protocol_complete') {
+            st.protocolComplete = true;
+            this.addLog('THE PROTOCOL IS COMPLETE — +5% permanent production bonus.', 'tech');
+          }
         }
       }
     }
@@ -2609,6 +2679,13 @@
         return { active, cycleSec: null, outputs: [], inputs: [], capBonus: def.capBonus };
       }
 
+      // v2 Batch 4: Accumulators are passive infrastructure like storage —
+      // no recipe io, no power draw. capacityKJ is the TOTAL active bank
+      // capacity (kJ); per-unit is the ACCUMULATOR_KJ constant.
+      if (def.role === 'accumulator') {
+        return { active, cycleSec: null, outputs: [], inputs: [], capacityKJ: this.getAccumulatorCapacity() };
+      }
+
       // v2 Batch 3: Train Depots are passive infrastructure like storage
       // (no recipe io, no power draw). Line management happens through
       // createRailLine / removeRailLine / setRailLineTrains + getRailLines.
@@ -2720,6 +2797,19 @@
       if (active === 0) return { text: 'off', tone: 'muted' };
 
       const tel = this.telemetry;
+      // v2 Batch 4: Accumulator states — 'full' at >= 99% of bank capacity,
+      // 'empty' only while the grid actually has a deficit (stored == 0 with
+      // demand covered otherwise is unremarkable). Capacity 0 (no active
+      // units) can't reach here — the 'off' check above catches it.
+      if (def.role === 'accumulator') {
+        const cap = this.getAccumulatorCapacity();
+        const stored = Math.max(0, Number(st.storedEnergyKJ) || 0);
+        if (cap > 0 && stored >= cap * 0.99) return { text: 'full', tone: 'muted' };
+        if (stored <= 1e-6 && tel.kwDemand > tel.kwProduced) {
+          return { text: 'empty', tone: 'amber' };
+        }
+        return null;
+      }
       // v2 Batch 3: rail line throughput cap — a drill on a rail-assigned
       // ore whose line budget was exhausted this tick reports 'rail cap'.
       // Checked before the generic full/20%/fuel checks; only when a line
@@ -3243,6 +3333,13 @@
         + this.getActiveBuildingCount('steelWall') * (BUILDING_DEFS.steelWall.wallHP || 2000);
     }
 
+    // v2 Batch 4: total energy storage — ACCUMULATOR_KJ per ACTIVE
+    // Accumulator (sliders to 0 shrink capacity; stored energy above the
+    // new cap dissipates on the next power step / is clamped on import).
+    getAccumulatorCapacity() {
+      return this.getActiveBuildingCount('accumulator') * ACCUMULATOR_KJ;
+    }
+
     // v2 balance: wall repair cost scales with fortification capacity instead
     // of being a flat 50 steel (which dominated at scale). One steel wall
     // (2,000 HP) still costs the old flat 50; stone-only walls floor at 10.
@@ -3689,7 +3786,38 @@
         }
       }
 
-      const powerSat = kwDemand > 0 ? Math.min(1, kwProduced / kwDemand) : 1;
+      let powerSat = kwDemand > 0 ? Math.min(1, kwProduced / kwDemand) : 1;
+
+      // ── v2 Batch 4: Accumulator energy storage ──
+      // Runs AFTER produced/demand are fully known (solar + throttled
+      // nuclear/fusion/boilers) and BEFORE the pollution/scrubber passes, so
+      // every downstream consumer of powerSat (production, research, radar,
+      // scrubbers, laser turrets) sees the storage-boosted grid.
+      //   surplus = produced - demand  -> charge at surplus x dt (capped)
+      //   deficit = demand - produced  -> discharge up to min(stored, deficit x dt)
+      // Discharge never touches kwDemand and generators already throttled to
+      // demand above, so there is no feedback loop. kwProduced/kwDemand
+      // telemetry stay RAW (physical generation/demand); only powerSat
+      // reflects stored discharge. Burner saturation semantics untouched.
+      const dt = 1 / tps;
+      const accCapacity = this.getAccumulatorCapacity();
+      if (accCapacity > 0) {
+        const stored = Math.max(0, Number(st.storedEnergyKJ) || 0);
+        if (kwProduced > kwDemand) {
+          st.storedEnergyKJ = Math.min(accCapacity, stored + (kwProduced - kwDemand) * dt);
+        } else if (kwDemand > kwProduced && stored > 0) {
+          const deficitKW = kwDemand - kwProduced;
+          const dischargedKJ = Math.min(stored, deficitKW * dt);
+          st.storedEnergyKJ = stored - dischargedKJ;
+          if (dischargedKJ > 0) {
+            powerSat = Math.min(1, (kwProduced + dischargedKJ / dt) / kwDemand);
+          }
+        }
+      } else if (st.storedEnergyKJ > 0) {
+        // No active accumulators (sold / slider to 0) — energy dissipates.
+        st.storedEnergyKJ = 0;
+      }
+
       const hasBurners = burnerFuelNeededKJ > 0;
 
       // Second pass: emit pollution proportional to how much each machine is
@@ -4240,12 +4368,23 @@
         this._oilOverflowWarnCd = 60 * SIM_CONFIG.tps;
       }
       if (this._oilOverflowWarnCd > 0) this._oilOverflowWarnCd -= 1;
+
+      // v2 Batch 4: accumulator energy storage telemetry. energyStoragePct is
+      // 0-100 and reports 0 when there is no accumulator capacity at all.
+      const accCap = this.getAccumulatorCapacity();
+      const storedKJ = Math.max(0, Number(this.state.storedEnergyKJ) || 0);
+      this.telemetry.storedEnergyKJ = Math.min(storedKJ, accCap);
+      this.telemetry.storedEnergyCapacity = accCap;
+      this.telemetry.energyStoragePct = accCap > 0
+        ? Math.max(0, Math.min(100, (storedKJ / accCap) * 100))
+        : 0;
     }
   }
 
   return {
     SIM_CONFIG,
     FUEL_KJ,
+    ACCUMULATOR_KJ,
     BUS_CHANNELS,
     RESOURCE_DEFS,
     RECIPES,

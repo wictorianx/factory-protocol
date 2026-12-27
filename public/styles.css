@@ -1081,3 +1081,97 @@ body {
   color: var(--accent-red);
   border-color: var(--accent-red);
 }
+
+/* v2 batch 4: accumulator grid storage chip (top bar) + milestone toasts. */
+
+/* Grid chip: same footprint as its header neighbours; the 2px fill track is
+   absolutely positioned at its bottom edge so it never shifts the header. */
+.fp-grid-chip {
+  position: relative;
+  padding-bottom: 4px;
+}
+
+.fp-grid-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background-color: #252932;
+  overflow: hidden;
+}
+
+/* Toast stack: fixed top-right, above tooltip (60) and modal (70) layers.
+   The container itself is click-through; individual toasts are not. */
+.fp-toast-stack {
+  position: fixed;
+  top: 42px;
+  right: 14px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 300px;
+  pointer-events: none;
+}
+
+.fp-toast {
+  pointer-events: auto;
+  cursor: pointer;
+  background-color: var(--bg-header);
+  border: 1px solid var(--border-light);
+  border-left: 3px solid var(--accent-amber);
+  padding: 8px 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  animation: fp-toast-in 0.25s ease-out;
+}
+
+.fp-toast-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-bright);
+  line-height: 1.35;
+}
+
+.fp-toast-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+/* Protocol Complete celebration — gold-toned */
+.fp-toast-gold {
+  background: linear-gradient(135deg, rgba(217, 155, 56, 0.22), rgba(217, 155, 56, 0.06) 55%), var(--bg-header);
+  border-color: rgba(217, 155, 56, 0.65);
+}
+
+.fp-toast-gold .fp-toast-title {
+  color: var(--accent-amber);
+}
+
+/* Exit state: fade/slide out; the dismiss timer removes the node after
+   TOAST_EXIT_MS (matches the 0.22s animation). */
+.fp-toast-out {
+  animation: fp-toast-out 0.22s ease-in forwards;
+  pointer-events: none;
+}
+
+@keyframes fp-toast-in {
+  from { opacity: 0; transform: translateX(28px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes fp-toast-out {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(28px); }
+}
+
+/* Reduced motion: no slide/fade animations; dismissal stays timer-driven
+   (the node is still removed, just instantly). */
+@media (prefers-reduced-motion: reduce) {
+  .fp-toast,
+  .fp-toast-out {
+    animation: none;
+  }
+}

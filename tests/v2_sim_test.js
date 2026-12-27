@@ -32,10 +32,11 @@ function combatSim(opts) {
 console.log('── 1. ACHIEVEMENT_DEFS shape ──');
 {
   check('ACHIEVEMENT_DEFS exported as array', Array.isArray(ACHIEVEMENT_DEFS));
-  check('15 achievement defs', ACHIEVEMENT_DEFS.length === 15, ACHIEVEMENT_DEFS.length);
+  // v2 Batch 4: 16 defs (added 'protocol_complete' endgame goal)
+  check('16 achievement defs', ACHIEVEMENT_DEFS.length === 16, ACHIEVEMENT_DEFS.length);
   const required = ['first_plate', 'first_assembler', 'first_power', 'evo_awakening', 'first_repel',
     'fortified', 'clean_air', 'nest_crusher', 'to_the_stars', 'orbital_industry', 'researcher',
-    'scientist', 'millionaire', 'survivor', 'ascension'];
+    'scientist', 'millionaire', 'survivor', 'ascension', 'protocol_complete'];
   const ids = ACHIEVEMENT_DEFS.map(d => d.id);
   check('all required ids present', required.every(id => ids.includes(id)));
   check('ids unique', new Set(ids).size === ids.length);
@@ -59,7 +60,7 @@ console.log('── 2. Initial state & defaults ──');
   check('doPrestige() refusal does not mutate state', st.prestigeCount === 0 && st.buildings && Object.keys(st.buildings).length === 0);
 
   const list = sim.getAchievementList();
-  check('getAchievementList length 15', list.length === 15);
+  check('getAchievementList length 16', list.length === 16);
   check('getAchievementList order matches ACHIEVEMENT_DEFS', list.every((e, i) => e.id === ACHIEVEMENT_DEFS[i].id));
   check('all unearned initially', list.every(e => e.earned === false && e.earnedAt === null));
   check('entries carry name/desc', list.every(e => typeof e.name === 'string' && typeof e.desc === 'string'));

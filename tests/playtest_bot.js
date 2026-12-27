@@ -215,6 +215,10 @@ const WISHLIST = [
 
   // ── power scaling ──
   { key: 'solarPanel', target: 80, when: t('solarEnergy') },
+  // v2 Batch 4: accumulators buffer brownouts (charge on surplus, discharge
+  // on deficit). Gated on plastics so plasticBar (a cost component) is
+  // producible by the time the bot starts buying — avoids churned failedBuys.
+  { key: 'accumulator', target: 20, when: t('plastics') },
 
   // ── rockets ──
   { key: 'rocketSilo', target: 2, when: t('rocketSilo') },
@@ -287,6 +291,7 @@ const MILESTONES = [
   ['firstRadar', (s) => (s.state.buildings.radar || 0) >= 1],
   ['firstScrubber', (s) => (s.state.buildings.scrubber || 0) >= 1],
   ['firstSolar', (s) => (s.state.buildings.solarPanel || 0) >= 1],
+  ['firstAccumulator', (s) => (s.state.buildings.accumulator || 0) >= 1],
   ['firstTurret', (s) => (s.state.buildings.gunTurret || 0) >= 1],
   ['firstWall', ANY((k) => k === 'stoneWall' || k === 'steelWall')],
   ['firstAmmo', (s) => (s.state.resources.firearmMag || 0) > 0],
