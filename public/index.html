@@ -29,7 +29,7 @@
       </span>
       <span id="top-low-fuel" class="kg-mono text-amber hidden">[BURNERS OUT OF COAL]</span>
       <span id="top-damaged" class="kg-mono text-red hidden">
-        [BELTS DAMAGED -25% — <button id="btn-top-repair" type="button" class="kg-link text-red">Repair 15 Iron</button>]
+        [BELTS <span id="top-damaged-val">100%</span> — <button id="btn-top-repair" type="button" class="kg-link text-red">Repair 15 Iron</button>]
       </span>
     </div>
 
@@ -46,6 +46,7 @@
       <button id="btn-save" type="button" class="kg-link">save</button>
       <button id="btn-export" type="button" class="kg-link">export</button>
       <button id="btn-wipe" type="button" class="kg-link text-red">wipe</button>
+      <button id="btn-achievements" type="button" class="kg-link hidden" title="Achievements (A)">🏆 0/0</button>
       <button id="btn-hotkeys" type="button" class="kg-link" title="Keyboard shortcuts (?)">?</button>
     </div>
   </header>
@@ -83,6 +84,7 @@
         <button type="button" id="tab-science" data-tab="science" class="kg-tab hidden">Science</button>
         <button type="button" id="tab-logistics" data-tab="logistics" class="kg-tab hidden">Logistics</button>
         <button type="button" id="tab-defense" data-tab="defense" class="kg-tab hidden">Defense</button>
+        <button type="button" id="tab-space" data-tab="space" class="kg-tab hidden">Space</button>
       </nav>
 
       <!-- TAB 1: FACTORY -->
@@ -164,15 +166,36 @@
         <div class="fp-inset-box">
           <div class="fp-kv-row">
             <span class="fp-kv-label">Radar Sector Scan:</span>
-            <span id="radar-scan-text" class="kg-mono text-amber">0.0 / 25 (R=0)</span>
+            <span id="radar-scan-text" class="kg-mono text-amber">0.0 / 45 (R=0)</span>
           </div>
           <div class="fp-kv-row">
             <span class="fp-kv-label">Active Radars:</span>
-            <span id="radar-rate-text" class="kg-mono text-bright">0 Radars (0.0 scan/s)</span>
+            <span id="radar-rate-text" class="kg-mono text-bright">0/0 Radars (0.0 scan/s)</span>
           </div>
           <div class="fp-kv-row">
             <span class="fp-kv-label">Rail Haulage:</span>
-            <span id="train-rate-text" class="kg-mono text-bright">0 Trains (+0% ore haul)</span>
+            <span id="train-rate-text" class="kg-mono text-bright">0/0 Trains (+0% ore haul)</span>
+          </div>
+          <div id="bus-info-section" class="hidden">
+            <div class="fp-kv-row">
+              <span class="fp-kv-label">Main Bus:</span>
+              <span id="bus-lane-count" class="kg-mono text-bright">1x Transport Belt</span>
+            </div>
+            <div class="fp-kv-row">
+              <span class="fp-kv-label">Bus Throughput:</span>
+              <span id="bus-throughput-text" class="kg-mono text-amber">15/s (0%)</span>
+            </div>
+            <div class="fp-progress-track">
+              <div id="bus-util-bar" class="fp-progress-fill fp-progress-amber" style="width: 0%"></div>
+            </div>
+          </div>
+          <div id="rail-section" class="fp-sub-section hidden">
+            <div class="fp-kv-row">
+              <span class="fp-sec-title">Rail Network — <span id="rail-line-count" class="text-bright">0/0</span> lines</span>
+            </div>
+            <div id="rail-empty-msg" class="text-muted">No rail lines — add one to dedicate trains to an ore.</div>
+            <div id="rail-lines-list" class="fp-rail-list"></div>
+            <button id="btn-add-rail-line" class="kg-btn kg-btn-full">Add Rail Line</button>
           </div>
         </div>
 
@@ -192,16 +215,101 @@
           </div>
           <div class="fp-kv-row">
             <span class="fp-kv-label">Perimeter Firepower:</span>
-            <span id="def-turret-val" class="kg-mono text-green">0 Gun Turrets · 0 Laser Turrets</span>
+            <span id="def-turret-val" class="kg-mono text-green">0/0 Gun Turrets · 0/0 Laser Turrets</span>
+          </div>
+          <div id="def-artillery-section" class="hidden">
+            <div class="fp-kv-row">
+              <span class="fp-kv-label">Artillery Support:</span>
+              <span id="def-artillery-val" class="kg-mono text-bright">0/0 Artillery Turrets</span>
+            </div>
+            <div id="def-shell-row" class="hidden">
+              <div class="fp-kv-row">
+                <span class="fp-kv-label">Cannon Shells:</span>
+                <span id="def-shell-val" class="kg-mono text-amber">0 / 1000</span>
+              </div>
+            </div>
+          </div>
+          <div id="def-walls-section" class="hidden">
+            <div class="fp-kv-row">
+              <span class="fp-kv-label">Wall Integrity:</span>
+              <span id="def-wall-val" class="kg-mono text-green">0 / 0</span>
+            </div>
+            <div class="fp-progress-track">
+              <div id="def-wall-bar" class="fp-progress-fill fp-progress-green" style="width: 0%"></div>
+            </div>
+            <div class="fp-kv-row">
+              <span class="fp-kv-label">Biter Nests:</span>
+              <span id="def-nest-val" class="kg-mono text-bright">0 active</span>
+            </div>
+            <div style="padding-top: 4px;">
+              <button id="btn-wall-repair" type="button" class="kg-btn kg-btn-full kg-btn-center kg-btn-danger">
+                Repair Walls (50 Steel Plates)
+              </button>
+            </div>
+          </div>
+          <div id="belt-damage-section" class="hidden">
+            <div class="fp-kv-row">
+              <span class="fp-kv-label">Belt Integrity:</span>
+              <span id="belt-damage-val" class="kg-mono">100%</span>
+            </div>
+            <div class="fp-progress-track">
+              <div id="belt-damage-bar" class="fp-progress-fill fp-progress-green" style="width: 100%"></div>
+            </div>
+            <div class="text-muted" style="font-size: 11px; margin-top: 4px;">Belt damage affects production speed</div>
           </div>
           <div id="btn-repair-wrap" class="hidden" style="padding-top: 4px;">
             <button id="btn-defense-repair" type="button" class="kg-btn kg-btn-full kg-btn-center kg-btn-danger">
-              Repair Damaged Belts (15 Iron Plates)
+              Repair Belts (15 Iron Plates)
             </button>
           </div>
         </div>
 
         <div id="defense-grid" class="fp-btn-grid"></div>
+      </section>
+
+      <!-- TAB 6: SPACE AGE -->
+      <section id="view-space" class="fp-view hidden">
+        <div class="fp-inset-box">
+          <div class="fp-kv-row">
+            <span class="fp-kv-label">Rockets Launched:</span>
+            <span id="space-rockets" class="kg-mono text-blue">0</span>
+          </div>
+          <div class="fp-kv-row">
+            <span class="fp-kv-label">Platform Status:</span>
+            <span id="space-platform-status" class="kg-mono text-bright">Not deployed — build a Space Platform Hub</span>
+          </div>
+          <div class="text-muted" style="font-size: 11px; padding-top: 4px;">
+            Launch from the Rocket Silo to deploy the Space Platform Hub. Visit Vulcanus, Fulgora, Gleba, Aquilo &amp; the Shattered Planet in the Space Age research chain.
+          </div>
+        </div>
+
+        <div id="prestige-section" class="fp-inset-box hidden">
+          <div class="fp-sec-title">New Escape Pod</div>
+          <div class="fp-kv-row">
+            <span class="fp-kv-label">Prestige Points:</span>
+            <span id="prestige-points" class="kg-mono text-amber">0</span>
+          </div>
+          <div class="fp-kv-row">
+            <span class="fp-kv-label">Production Bonus:</span>
+            <span id="prestige-mult" class="kg-mono text-green">+0%</span>
+          </div>
+          <div class="fp-kv-row">
+            <span class="fp-kv-label">Points if Reset Now:</span>
+            <span id="prestige-avail" class="kg-mono text-bright">+0</span>
+          </div>
+          <div id="prestige-count-row" class="fp-kv-row hidden">
+            <span class="fp-kv-label">Ascensions:</span>
+            <span id="prestige-count" class="kg-mono text-bright">0</span>
+          </div>
+          <button id="btn-prestige" type="button" class="kg-btn kg-btn-full kg-btn-center" title="Requires: 1 rocket launched + 1 prestige point">
+            Launch New Escape Pod
+          </button>
+          <div class="text-muted" style="font-size: 11px;">
+            Reset your factory to earn permanent prestige points (+10% production each). Achievements are kept.
+          </div>
+        </div>
+
+        <div id="space-grid" class="fp-btn-grid"></div>
       </section>
     </main>
 

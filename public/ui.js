@@ -40,8 +40,10 @@
         resQueue: new Map(),
         logistics: new Map(),
         defense: new Map(),
+        space: new Map(),
         belt: new Map(),
-        busChannels: new Map()
+        busChannels: new Map(),
+        railLines: new Map()
       };
 
       this._el = this._collectElements();
@@ -51,12 +53,15 @@
     _collectElements() {
       const ids = [
         'top-power', 'top-power-val', 'top-coal-burn', 'top-coal-val',
-        'top-evo', 'top-evo-val', 'top-rockets', 'top-rockets-val', 'top-low-fuel', 'top-damaged', 'btn-top-repair',
-        'speed-controls', 'btn-save', 'btn-export', 'btn-wipe', 'btn-hotkeys',
+        'top-evo', 'top-evo-val', 'top-rockets', 'top-rockets-val', 'top-low-fuel', 'top-damaged', 'top-damaged-val', 'btn-top-repair',
+        'speed-controls', 'btn-save', 'btn-export', 'btn-wipe', 'btn-hotkeys', 'btn-achievements',
         'bus-indicator', 'resource-ledger', 'patch-section', 'patch-ledger',
         'save-status', 'spm-status',
-        'main-tabs', 'tab-factory', 'tab-handcraft', 'tab-science', 'tab-logistics', 'tab-defense',
-        'view-factory', 'view-handcraft', 'view-science', 'view-logistics', 'view-defense',
+        'main-tabs', 'tab-factory', 'tab-handcraft', 'tab-science', 'tab-logistics', 'tab-defense', 'tab-space',
+        'view-factory', 'view-handcraft', 'view-science', 'view-logistics', 'view-defense', 'view-space',
+        'space-rockets', 'space-platform-status', 'space-grid',
+        'prestige-section', 'prestige-points', 'prestige-mult', 'prestige-avail',
+        'prestige-count-row', 'prestige-count', 'btn-prestige',
         'manual-grid', 'factory-controls-bar', 'chk-smart-craft', 'show-hidden-wrap',
         'chk-show-hidden', 'hidden-count', 'qty-bar', 'buildings-divider',
         'factory-subtabs', 'buildings-grid', 'pocket-craft-grid',
@@ -65,8 +70,13 @@
         'infinite-tech-section', 'infinite-tech-grid',
         'radar-scan-text', 'radar-rate-text',
         'train-rate-text', 'logistics-grid',
-        'def-evo-val', 'def-wave-val', 'def-turret-val', 'btn-repair-wrap',
-        'btn-defense-repair', 'defense-grid',
+        'bus-info-section', 'bus-lane-count', 'bus-throughput-text', 'bus-util-bar',
+        'rail-section', 'rail-line-count', 'rail-empty-msg', 'rail-lines-list', 'btn-add-rail-line',
+        'belt-damage-section', 'belt-damage-val', 'belt-damage-bar',
+        'def-evo-val', 'def-wave-val', 'def-turret-val',
+        'def-artillery-section', 'def-artillery-val', 'def-shell-row', 'def-shell-val',
+        'def-walls-section', 'def-wall-val', 'def-wall-bar', 'def-nest-val',
+        'btn-repair-wrap', 'btn-defense-repair', 'btn-wall-repair', 'defense-grid',
         'btn-clear-queue', 'queue-idle-msg', 'queue-active-wrap',
         'queue-head-label', 'queue-head-pct', 'queue-head-bar', 'queue-next-line',
         'btn-clear-log', 'event-log',
@@ -96,8 +106,30 @@
       this._el['btn-export'].addEventListener('click', () => this.openExportModal());
       this._el['btn-wipe'].addEventListener('click', () => this.openResetModal());
       this._el['btn-hotkeys'].addEventListener('click', () => this.openHotkeysModal());
+      // Achievements modal (guarded: button may be absent in stripped-down hosts)
+      const achBtn = this._el['btn-achievements'];
+      if (achBtn) achBtn.addEventListener('click', () => this.openAchievementsModal());
+      // Prestige confirmation (guarded: section/button may be absent mid sim.js refactor)
+      const prestigeBtn = this._el['btn-prestige'];
+      if (prestigeBtn) prestigeBtn.addEventListener('click', () => this.openPrestigeConfirmModal());
       this._el['btn-top-repair'].addEventListener('click', () => this._act(() => this.sim.repairFactory()));
       this._el['btn-defense-repair'].addEventListener('click', () => this._act(() => this.sim.repairFactory()));
+      // Wall repair (guarded: sim.repairWalls may not exist yet while sim.js updates land concurrently)
+      const wallRepairBtn = this._el['btn-wall-repair'];
+      if (wallRepairBtn) {
+        wallRepairBtn.addEventListener('click', () => this._act(() => {
+          if (typeof this.sim.repairWalls === 'function') this.sim.repairWalls();
+        }));
+      }
+
+      // Rail network (v2 batch 3). Per-line −/+ /× buttons live in the
+      // dynamic rows (#rail-lines-list) and bind their own listeners at
+      // creation time; only the static Add button is wired here. Guarded:
+      // the section may be absent in stripped-down hosts.
+      const addRailBtn = this._el['btn-add-rail-line'];
+      if (addRailBtn) {
+        addRailBtn.addEventListener('click', () => this.openAddRailLineModal());
+      }
 
       // Tabs
       this._el['main-tabs'].addEventListener('click', (e) => {
@@ -180,7 +212,7 @@
     // -----------------------------------------------------------------------
     switchTab(tab) {
       this.activeTab = tab;
-      for (const t of ['factory', 'handcraft', 'science', 'logistics', 'defense']) {
+      for (const t of ['factory', 'handcraft', 'science', 'logistics', 'defense', 'space']) {
         this._el[`tab-${t}`].classList.toggle('kg-tab-active', t === tab);
         this._el[`view-${t}`].classList.toggle('hidden', t !== tab);
       }
@@ -285,22 +317,29 @@
       const unlocks = this.sim.getUnlockState();
 
       this._renderTopBar(st, tel, unlocks);
+      this._renderAchievementsButton();
       this._renderTabs(unlocks);
       this._renderLeftSidebar(st, tel, unlocks);
 
-      // Render active tab (plus always keep factory controls synced)
+      // Render active tab (plus always keep factory controls synced).
+      // Inactive tabs are only re-rendered by switchTab(): rebuilding all six
+      // grids on every UI sync (~10 Hz) wasted most of the reconcile work in
+      // late game with 50+ buildings per tab.
       this._renderFactoryTab(st, unlocks);
-      if (this.activeTab === 'handcraft' || unlocks.showHandcraftTab) {
+      if (this.activeTab === 'handcraft') {
         this._renderHandcraftTab(st);
       }
-      if (this.activeTab === 'science' || unlocks.showScienceTab) {
+      if (this.activeTab === 'science') {
         this._renderScienceTab(st, tel, unlocks);
       }
-      if (this.activeTab === 'logistics' || unlocks.showLogisticsTab) {
+      if (this.activeTab === 'logistics') {
         this._renderLogisticsTab(st, tel);
       }
-      if (this.activeTab === 'defense' || unlocks.showDefenseTab) {
+      if (this.activeTab === 'defense') {
         this._renderDefenseTab(st, tel);
+      }
+      if (this.activeTab === 'space') {
+        this._renderSpaceTab(st);
       }
 
       this._renderEngineerQueue(st);
@@ -342,7 +381,14 @@
       }
 
       this._setHidden(this._el['top-low-fuel'], !(tel.hasBurners && tel.burnerSat < 0.05));
-      this._setHidden(this._el['top-damaged'], !st.damaged);
+
+      // Belt damage indicator: show live integrity percentage when damaged
+      const dmgLevel = st.damageLevel || 0;
+      const isDamaged = dmgLevel > 0 || !!st.damaged;
+      this._setHidden(this._el['top-damaged'], !isDamaged);
+      if (isDamaged && this._el['top-damaged-val']) {
+        this._setText(this._el['top-damaged-val'], `${Math.max(0, 100 - dmgLevel)}%`);
+      }
     }
 
     _renderTabs(unlocks) {
@@ -350,6 +396,7 @@
       this._setHidden(this._el['tab-science'], !unlocks.showScienceTab);
       this._setHidden(this._el['tab-logistics'], !unlocks.showLogisticsTab);
       this._setHidden(this._el['tab-defense'], !unlocks.showDefenseTab);
+      this._setHidden(this._el['tab-space'], !unlocks.showSpaceTab);
     }
 
     _fmtCompact(n) {
@@ -360,6 +407,10 @@
 
     _renderLeftSidebar(st, tel, unlocks) {
       const { RESOURCE_DEFS } = this.simApi;
+      // v2 batch 2: crudeOil at ≥95% of cap sets tel.oilOverflow — flag its
+      // ledger row with a subtle amber ⚠ (contract-null-guarded until the
+      // sim side lands the telemetry field).
+      const oilOverflow = !!(tel && tel.oilOverflow);
       const visibleRes = Object.keys(RESOURCE_DEFS)
         .filter(k => st.discovered[k])
         .map(k => ({
@@ -368,7 +419,8 @@
           val: st.resources[k] || 0,
           cap: this.sim.getStorageCap(k),
           reserve: st.minReserve[k] || 0,
-          rate: tel.rates[k] || 0
+          rate: tel.rates[k] || 0,
+          overflow: oilOverflow && k === 'crudeOil'
         }));
 
       this._reconcileList(
@@ -397,7 +449,9 @@
           return { el, nameEl, amtEl, rateEl };
         },
         (entry, item) => {
-          this._setText(entry.nameEl, item.reserve > 0 ? `${item.name} [R]` : item.name);
+          const baseName = item.reserve > 0 ? `${item.name} [R]` : item.name;
+          this._setText(entry.nameEl, item.overflow ? `${baseName} ⚠` : baseName);
+          this._setClass(entry.nameEl, 'text-amber', !!item.overflow);
           this._setText(entry.amtEl, `${this._fmtCompact(item.val)}/${this._fmtCompact(item.cap)}`);
           const isFull = item.val >= item.cap - 0.5;
           this._setClass(entry.amtEl, 'text-amber', isFull);
@@ -421,7 +475,14 @@
       this._setHidden(this._el['patch-section'], !unlocks.showPatches);
       if (unlocks.showPatches) {
         const patches = Object.entries(st.patches)
-          .filter(([k]) => k !== 'uraniumOre' || st.tech.nuclearPower || st.discovered.uraniumOre)
+          .filter(([k]) => {
+            if (k === 'uraniumOre') return st.tech.nuclearPower || st.discovered.uraniumOre;
+            if (k === 'tungstenOre') return st.tech.vulcanus || st.discovered.tungstenOre;
+            if (k === 'scrap') return st.tech.fulgora || st.discovered.scrap;
+            if (k === 'yumako') return st.tech.gleba || st.discovered.yumako;
+            if (k === 'lithiumOre') return st.tech.aquilo || st.discovered.lithiumOre;
+            return true;
+          })
           .map(([k, amt]) => ({
             key: k,
             name: RESOURCE_DEFS[k]?.name || k,
@@ -450,7 +511,9 @@
 
       this._setHidden(this._el['bus-indicator'], !unlocks.showBus);
       if (unlocks.showBus) {
-        this._setText(this._el['bus-indicator'], `Bus: ${tel.beltUsed.toFixed(1)}/${tel.beltCap.toFixed(0)}/s`);
+        // Null-guarded: belt/bus telemetry fields may be absent on old saves
+        // or mid sim.js refactor.
+        this._setText(this._el['bus-indicator'], `Bus: ${(tel.beltUsed || 0).toFixed(1)}/${(tel.beltCap || 0).toFixed(0)}/s`);
         this._setClass(this._el['bus-indicator'], 'text-red', !!tel.busAnyBottleneck);
       }
 
@@ -549,19 +612,45 @@
       return `${val.toFixed(2)}/s`;
     }
 
+    // sim.addBusLane() charges base cost x current lane count (state.busLanes),
+    // not the flat def.cost — mirror that here so the tooltip and the
+    // affordability highlight match what the player is actually charged.
+    // Keep in sync with addBusLane() in public/sim.js.
+    _effectiveBuildingCost(def) {
+      if (def && def.role === 'busLane' && def.cost) {
+        const st = this.sim.state;
+        const lanes = Math.max(1, Math.floor(Number(st && st.busLanes) || 1));
+        if (lanes > 1) {
+          const scaled = {};
+          for (const k of Object.keys(def.cost)) scaled[k] = def.cost[k] * lanes;
+          return scaled;
+        }
+      }
+      return def ? def.cost : {};
+    }
+
     _renderBuildingGrid(container, cacheMap, unlockedBlds, useBuyMultiplier, allowHide = false) {
       const st = this.sim.state;
       const items = unlockedBlds.map(({ key, def }) => {
         const count = st.buildings[key] || 0;
+        const cost = this._effectiveBuildingCost(def);
         const mult = useBuyMultiplier
-          ? (this.buyMultiplier === 'max' ? Math.max(1, this.sim.getMaxSmartAffordable(def.cost)) : this.buyMultiplier)
+          ? (this.buyMultiplier === 'max' ? Math.max(1, this.sim.getMaxSmartAffordable(cost)) : this.buyMultiplier)
           : 1;
-        const smart = this.sim.canAffordOrSmartCraft(def.cost, mult);
+        const smart = this.sim.canAffordOrSmartCraft(cost, mult);
         const active = this.sim.getActiveBuildingCount(key);
         const status = count > 0 ? this.sim.getBuildingStatus(key, def) : null;
         const rates = this.sim.getBuildingRates(key);
         const isHidden = !!st.hiddenBuildings[key];
-        return { key, def, count, mult, smart, active, status, rates, isHidden };
+        // Lane/belt-upgrade buildings keep their live count in state.busLanes /
+        // state.beltTier (never st.buildings), so the owned count would always
+        // read "(0)" — show the live count on the button label instead.
+        let displayCount = count;
+        if (def.role === 'busLane' || def.role === 'beltUpgrade' || def.role === 'beltUpgrade2') {
+          const live = Number(active);
+          if (Number.isFinite(live)) displayCount = live;
+        }
+        return { key, def, count, displayCount, cost, mult, smart, active, status, rates, isHidden };
       });
 
       this._reconcileList(
@@ -593,7 +682,13 @@
 
           const countEl = document.createElement('span');
           countEl.className = 'kg-mono text-muted fp-no-shrink';
-          btn.append(leftEl, countEl);
+          // Requester config label (v2 batch 2): owned requester rows show
+          // '→ <Resource> (<target>)' right of the owned count. Hidden for
+          // every other building (and for unconfigured requesters).
+          const cfgEl = document.createElement('span');
+          cfgEl.className = 'kg-mono fp-no-shrink text-amber';
+          cfgEl.style.fontSize = '10.5px';
+          btn.append(leftEl, countEl, cfgEl);
           btn.addEventListener('click', () => {
             const multArg = useBuyMultiplier ? this.buyMultiplier : 1;
             this._act(() => this.sim.buyBuilding(item.key, multArg));
@@ -653,6 +748,22 @@
           slider.addEventListener('pointerup', endDrag);
           slider.addEventListener('pointercancel', () => { dragging = false; });
 
+          // Config affordance for requester stations (v2 batch 2). There is no
+          // existing buy-vs-configure precedent in building rows, so this small
+          // trailing button follows the row's hide-toggle convention (same
+          // fp-hide-btn chrome as the ×/＋ hide button) — buying stays on the
+          // main button, configuring opens the modal. Shown only when owned
+          // (def.role === 'requester' && count > 0).
+          const cfgBtn = document.createElement('button');
+          cfgBtn.type = 'button';
+          cfgBtn.className = 'kg-link fp-hide-btn fp-bld-cfg';
+          cfgBtn.textContent = '⚙';
+          cfgBtn.title = 'Configure requester…';
+          cfgBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.openRequesterConfigModal(item.key);
+          });
+
           const hideBtn = document.createElement('button');
           hideBtn.type = 'button';
           hideBtn.className = 'kg-link fp-hide-btn';
@@ -661,14 +772,14 @@
             this._act(() => this.sim.toggleHideBuilding(item.key));
           });
 
-          row.append(btn, slider, hideBtn);
+          row.append(btn, slider, cfgBtn, hideBtn);
 
-          return { el: row, btn, nameEl, smartMark, rateEl, countEl, slider, sliderFill, sliderLabel, hideBtn };
+          return { el: row, btn, nameEl, smartMark, rateEl, countEl, slider, sliderFill, sliderLabel, cfgBtn, cfgEl, hideBtn };
         },
         (entry, item) => {
           this._setText(entry.nameEl, item.def.name);
           this._setHidden(entry.smartMark, !item.smart.usedSmart);
-          this._setText(entry.countEl, `(${item.count})`);
+          this._setText(entry.countEl, `(${item.displayCount})`);
           this._setClass(entry.btn, 'kg-btn-disabled', !item.smart.ok);
           this._setClass(entry.el, 'fp-item-hidden', item.isHidden);
 
@@ -704,6 +815,33 @@
             this._setClass(entry.sliderLabel, 'text-bright', !tone && item.active > 0);
           }
 
+          // Requester station (v2 batch 2): owned rows get the ⚙ configure
+          // affordance and show their live request config in the row label +
+          // tooltip. All sim APIs are contract-null-guarded.
+          let ttDesc = item.def.desc;
+          if (item.def.role === 'requester') {
+            const ownedReq = item.count > 0;
+            this._setHidden(entry.cfgBtn, !ownedReq);
+            const reqCfg = ownedReq ? this._getRequesterConfig(item.key) : null;
+            // Shape guard: corrupt state (e.g. pre-migration saves) must never
+            // leak garbage into the row label.
+            const reqCfgOk = !!reqCfg &&
+              typeof reqCfg.resource === 'string' &&
+              Number.isFinite(reqCfg.target);
+            this._setHidden(entry.cfgEl, !reqCfgOk);
+            if (reqCfgOk) {
+              const { RESOURCE_DEFS } = this.simApi;
+              const resName = RESOURCE_DEFS[reqCfg.resource]
+                ? RESOURCE_DEFS[reqCfg.resource].name
+                : String(reqCfg.resource);
+              this._setText(entry.cfgEl, `→ ${resName} (${reqCfg.target})`);
+              ttDesc = `${item.def.desc} — Requesting ${resName} until ${reqCfg.target} in storage.`;
+            }
+          } else {
+            this._setHidden(entry.cfgBtn, true);
+            this._setHidden(entry.cfgEl, true);
+          }
+
           this._setHidden(entry.hideBtn, !allowHide);
           if (allowHide) {
             this._setText(entry.hideBtn, item.isHidden ? '+' : '×');
@@ -711,9 +849,9 @@
           }
 
           this._tooltipMap.set(entry.btn, {
-            title: `${item.def.name} (${item.count})`,
-            desc: item.def.desc,
-            costs: item.def.cost,
+            title: `${item.def.name} (${item.displayCount})`,
+            desc: ttDesc,
+            costs: item.cost,
             mult: item.mult,
             usedSmart: item.smart.usedSmart,
             showRaw: true,
@@ -721,6 +859,42 @@
           });
         }
       );
+    }
+
+    // -----------------------------------------------------------------------
+    // v2 batch 2: Requester station config helpers.
+    // Contract APIs (sim.getRequesterConfig / st.requesterConfig) are
+    // null-guarded throughout — sim.js may lag behind this UI revision.
+    // -----------------------------------------------------------------------
+    _getRequesterConfig(bKey) {
+      try {
+        if (typeof this.sim.getRequesterConfig === 'function') {
+          const cfg = this.sim.getRequesterConfig(bKey);
+          if (cfg && typeof cfg === 'object') return cfg;
+        }
+      } catch (_) { /* fall through to raw state */ }
+      const st = this.sim.state;
+      const raw = (st && st.requesterConfig) ? st.requesterConfig[bKey] : null;
+      return (raw && typeof raw === 'object') ? raw : null;
+    }
+
+    // Producible resources = every recipe output key with a RESOURCE_DEFS
+    // entry (RECIPES is exported by sim.js; guarded for mid-refactor safety).
+    _getRequesterResourceOptions() {
+      const { RECIPES, RESOURCE_DEFS } = this.simApi;
+      const keys = [];
+      const seen = new Set();
+      if (RECIPES && typeof RECIPES === 'object') {
+        for (const rec of Object.values(RECIPES)) {
+          if (!rec || !rec.out || typeof rec.out !== 'object') continue;
+          for (const k of Object.keys(rec.out)) {
+            if (seen.has(k) || !RESOURCE_DEFS[k]) continue;
+            seen.add(k);
+            keys.push(k);
+          }
+        }
+      }
+      return keys;
     }
 
     _renderHandcraftTab(st) {
@@ -810,17 +984,19 @@
       if (!st.activeResearch) {
         this._setText(this._el['active-tech-name'], 'None');
         this._setText(this._el['active-tech-progress'], '0%');
-      } else if (st.activeResearch.startsWith('inf:')) {
+      } else if (typeof st.activeResearch === 'string' && st.activeResearch.startsWith('inf:')) {
         const iKey = st.activeResearch.slice(4);
         const lvl = st.infiniteTech[iKey] || 0;
         const timeSec = 30 + lvl * 5;
         activePct = Math.min(100, Math.floor((st.researchProgressSec / timeSec) * 100));
-        this._setText(this._el['active-tech-name'], `${INFINITE_TECH_DEFS[iKey].name} (Lvl ${lvl + 1})`);
+        this._setText(this._el['active-tech-name'], `${INFINITE_TECH_DEFS[iKey]?.name || iKey} (Lvl ${lvl + 1})`);
         this._setText(this._el['active-tech-progress'], `${activePct}%`);
       } else {
         const tDef = TECH_DEFS[st.activeResearch];
-        activePct = Math.min(100, Math.floor((st.researchProgressSec / tDef.timeSec) * 100));
-        this._setText(this._el['active-tech-name'], tDef.name);
+        activePct = (tDef && tDef.timeSec > 0)
+          ? Math.min(100, Math.floor((st.researchProgressSec / tDef.timeSec) * 100))
+          : 0;
+        this._setText(this._el['active-tech-name'], tDef ? tDef.name : String(st.activeResearch));
         this._setText(this._el['active-tech-progress'], `${activePct}%`);
       }
       const activeBarW = `${activePct}%`;
@@ -832,9 +1008,9 @@
       const rqItems = st.researchQueue.map((token, idx) => ({
         key: `${idx}:${token}`,
         idx,
-        label: token.startsWith('inf:')
-          ? `${INFINITE_TECH_DEFS[token.slice(4)].name} ∞`
-          : TECH_DEFS[token].name
+        label: typeof token === 'string' && token.startsWith('inf:')
+          ? `${INFINITE_TECH_DEFS[token.slice(4)]?.name || token.slice(4)} ∞`
+          : (TECH_DEFS[token] && TECH_DEFS[token].name) || String(token)
       }));
       this._reconcileList(
         this._el['research-queue-list'],
@@ -894,7 +1070,9 @@
 
       this._setHidden(this._el['infinite-tech-section'], !unlocks.showInfiniteTech);
       if (unlocks.showInfiniteTech) {
-        const infItems = Object.entries(INFINITE_TECH_DEFS).map(([key, def]) => {
+        const infItems = Object.entries(INFINITE_TECH_DEFS)
+          .filter(([key, def]) => !def.reqTech || st.tech[def.reqTech])
+          .map(([key, def]) => {
           const lvl = st.infiniteTech[key] || 0;
           const cost = this.sim.getInfiniteTechCost(key, lvl);
           const packsObj = Object.fromEntries(def.packs.map(p => [p, cost]));
@@ -938,10 +1116,498 @@
       const areaCost = this.sim.getRadarScanCost();
       this._setText(this._el['radar-scan-text'], `${st.radarScanProgress.toFixed(1)} / ${areaCost.toFixed(0)} (R=${st.sectorRadius})`);
       this._setText(this._el['radar-rate-text'], `${activeRadars}/${st.buildings.radar || 0} Radars (${(activeRadars * 1.5 * tel.powerSat).toFixed(1)} scan/s)`);
-      this._setText(this._el['train-rate-text'], `${activeTrains}/${st.buildings.cargoTrain || 0} Trains (+${activeTrains * 25}% ore haul)`);
+
+      // Train haulage (v2 batch 3): when rail lines exist, split active trains
+      // into assigned / unassigned. The +25%/train ore-haul hint now applies to
+      // the UNASSIGNED trains only (assigned ones haul via rail). All rail APIs
+      // are contract-null-guarded — the text falls back to the exact legacy
+      // format while the sim side hasn't landed or no lines exist.
+      const split = this._getTrainSplit(st, activeTrains);
+      const splitText = split ? ` · ${split.assigned} assigned / ${split.unassigned} unassigned` : '';
+      const haulTrains = split ? split.unassigned : activeTrains;
+      this._setText(
+        this._el['train-rate-text'],
+        `${activeTrains}/${st.buildings.cargoTrain || 0} Trains${splitText} (+${haulTrains * 25}% ore haul)`
+      );
+
+      // Update bus information display (guarded against missing elements / API gaps)
+      const busSection = this._el['bus-info-section'];
+      if (busSection) {
+        const unlocks = this.sim.getUnlockState() || {};
+        const showBus = !!unlocks.showBus;
+        this._setHidden(busSection, !showBus);
+
+        if (showBus) {
+          // Null-guarded: bus throughput API may be absent mid sim.js refactor.
+          const totalBusCap = typeof this.sim.getBusThroughputPerSec === 'function'
+            ? (Number(this.sim.getBusThroughputPerSec()) || 0)
+            : 0;
+          const busUsed = (tel && tel.busThroughputUsed) || 0;
+          const busUtil = totalBusCap > 0 ? Math.min(100, (busUsed / totalBusCap) * 100) : 0;
+
+          // Sensible defaults: unlock-state values, falling back to raw sim state / BELT_TIERS
+          const { BELT_TIERS } = this.simApi;
+          const tierDef = BELT_TIERS ? BELT_TIERS[st.beltTier || 0] : null;
+          const tierName = unlocks.beltTierName || (tierDef && tierDef.name) || 'Transport Belt';
+          const laneCount = unlocks.busLaneCount || st.busLanes || 1;
+
+          const laneEl = this._el['bus-lane-count'];
+          if (laneEl) this._setText(laneEl, `${laneCount}x ${tierName}`);
+
+          const thruEl = this._el['bus-throughput-text'];
+          if (thruEl) {
+            const throughputText = totalBusCap >= 1000
+              ? `${(totalBusCap / 1000).toFixed(1)}k/s`
+              : `${totalBusCap.toFixed(0)}/s`;
+            this._setText(thruEl, `${throughputText} (${busUtil.toFixed(0)}%)`);
+          }
+
+          // Update utilization progress bar
+          const bar = this._el['bus-util-bar'];
+          if (bar) {
+            const utilPercent = busUtil.toFixed(0);
+            if (bar.style.width !== `${utilPercent}%`) {
+              bar.style.width = `${utilPercent}%`;
+            }
+            // Color the progress bar based on utilization
+            this._setClass(bar, 'fp-progress-amber', false);
+            this._setClass(bar, 'fp-progress-green', false);
+            this._setClass(bar, 'fp-progress-red', false);
+            if (busUtil > 80) {
+              this._setClass(bar, 'fp-progress-red', true);
+            } else if (busUtil > 50) {
+              this._setClass(bar, 'fp-progress-amber', true);
+            } else {
+              this._setClass(bar, 'fp-progress-green', true);
+            }
+          }
+        }
+      }
+
+      // Rail network panel (v2 batch 3) — sits below the bus info section.
+      this._renderRailSection(st);
 
       const unlockedLogistics = this.sim.getUnlockedBuildings('logistics');
       this._renderBuildingGrid(this._el['logistics-grid'], this._cache.logistics, unlockedLogistics, false);
+    }
+
+    // -----------------------------------------------------------------------
+    // Rail Network (v2 batch 3) — contract-null-guarded throughout: every new
+    // sim API (getMaxRailLines / getRailLines / createRailLine /
+    // removeRailLine / setRailLineTrains / getAssignedTrains / st.railLines /
+    // BUILDING_DEFS.trainDepot) may be absent while the sim side lands.
+    // -----------------------------------------------------------------------
+
+    /**
+     * Normalized rail lines: [{ ore, trains, capacityPerSec, usedPerSec,
+     * utilization, saturated }]. Source of truth is sim.getRailLines(); when
+     * that hasn't landed we fall back to the contract state field st.railLines
+     * (zeroed telemetry). Garbage entries (null / numbers / ore-less objects)
+     * are filtered out so corrupt saves can never crash or leak text.
+     */
+    _getRailLinesSafe(st) {
+      let raw = null;
+      if (typeof this.sim.getRailLines === 'function') {
+        try { raw = this.sim.getRailLines(); } catch (_) { raw = null; }
+      }
+      if (!Array.isArray(raw)) {
+        const stLines = (st && Array.isArray(st.railLines)) ? st.railLines : [];
+        raw = stLines.map((l) => ({
+          ore: (l && typeof l === 'object') ? l.ore : undefined,
+          trains: (l && typeof l === 'object') ? l.trains : undefined
+        }));
+      }
+      const num = (v) => {
+        const n = Number(v);
+        return (Number.isFinite(n) && n >= 0) ? n : 0;
+      };
+      const out = [];
+      for (const l of raw) {
+        if (!l || typeof l !== 'object' || Array.isArray(l)) continue;
+        if (typeof l.ore !== 'string' || !l.ore) continue;
+        out.push({
+          ore: l.ore,
+          trains: Math.floor(num(l.trains)),
+          capacityPerSec: num(l.capacityPerSec),
+          usedPerSec: num(l.usedPerSec),
+          utilization: num(l.utilization),
+          saturated: !!l.saturated
+        });
+      }
+      return out;
+    }
+
+    /**
+     * Train split for the haulage readout (v2 batch 3). Returns null when no
+     * rail lines exist (legacy behaviour: every train hauls ore, hint =
+     * activeTrains × 25%). Otherwise { assigned, unassigned }: assigned comes
+     * from sim.getAssignedTrains() — missing API falls back to the sum of the
+     * normalized line trains, a throwing/garbage value falls back to 0 — and
+     * is clamped to [0, activeTrains].
+     * NOTE: the live sim may call getAssignedTrains internally during renders
+     * (getBuildingRates → trainMult), so hostile-API variants of this helper
+     * must be exercised directly, never through a hostile render shadow.
+     */
+    _getTrainSplit(st, activeTrains) {
+      const lines = this._getRailLinesSafe(st);
+      if (lines.length === 0) return null;
+      let assigned = 0;
+      if (typeof this.sim.getAssignedTrains === 'function') {
+        try {
+          const a = Number(this.sim.getAssignedTrains());
+          if (Number.isFinite(a) && a >= 0) assigned = Math.floor(a);
+        } catch (_) { assigned = 0; }
+      } else {
+        assigned = lines.reduce((s, l) => s + l.trains, 0);
+      }
+      assigned = Math.max(0, Math.min(assigned, activeTrains));
+      return { assigned, unassigned: Math.max(0, activeTrains - assigned) };
+    }
+
+    /**
+     * Max rail lines = active depot count (sim.getMaxRailLines). Fallback when
+     * the API hasn't landed: owned trainDepot count (getActiveBuildingCount
+     * can't be used — it returns 0 for unknown BUILDING_DEFS keys).
+     */
+    _getMaxRailLinesSafe(st) {
+      let m = NaN;
+      if (typeof this.sim.getMaxRailLines === 'function') {
+        try { m = Number(this.sim.getMaxRailLines()); } catch (_) { m = NaN; }
+      }
+      if (!Number.isFinite(m) || m < 0) {
+        m = (st && st.buildings && st.buildings.trainDepot) || 0;
+      }
+      return Math.max(0, Math.floor(m));
+    }
+
+    /**
+     * Ore options for the Add Rail Line modal: resources that are BOTH
+     * discovered (st.discovered) AND producible by a drill/edrill per
+     * BUILDING_DEFS (role 'drill' | 'edrill' with an `ore` key). Deduped,
+     * defs iteration order preserved. Read-only w.r.t. sim.js.
+     */
+    _getRailOreOptions(st) {
+      const defs = this.simApi.BUILDING_DEFS || {};
+      const discovered = (st && st.discovered) || {};
+      const ores = [];
+      for (const key of Object.keys(defs)) {
+        const def = defs[key];
+        if (!def || (def.role !== 'drill' && def.role !== 'edrill')) continue;
+        const ore = def.ore;
+        if (typeof ore !== 'string' || !ore) continue;
+        if (!discovered[ore]) continue;
+        if (!ores.includes(ore)) ores.push(ore);
+      }
+      return ores;
+    }
+
+    _renderRailSection(st) {
+      const section = this._el['rail-section'];
+      if (!section) return;
+
+      // Visibility: shown once a depot is owned (so the Add button is always
+      // reachable), or while leftover lines still exist (corrupt/legacy saves
+      // — lets the player clean them up). Hidden on a fresh save with no
+      // depots; hides again when the last depot AND last line are gone.
+      const depotsOwned = (st.buildings && st.buildings.trainDepot) || 0;
+      const lines = this._getRailLinesSafe(st);
+      const showRail = depotsOwned > 0 || lines.length > 0;
+      this._setHidden(section, !showRail);
+      if (!showRail) return;
+
+      const maxLines = this._getMaxRailLinesSafe(st);
+
+      const countEl = this._el['rail-line-count'];
+      if (countEl) this._setText(countEl, `${lines.length}/${maxLines}`);
+
+      const emptyEl = this._el['rail-empty-msg'];
+      if (emptyEl) this._setHidden(emptyEl, lines.length > 0);
+
+      // Add button: enabled while under the depot cap (kg-btn-disabled is the
+      // codebase's visual convention; .disabled adds the semantic state).
+      const addBtn = this._el['btn-add-rail-line'];
+      if (addBtn) {
+        const canAdd = lines.length < maxLines;
+        this._setClass(addBtn, 'kg-btn-disabled', !canAdd);
+        if (addBtn.disabled !== !canAdd) addBtn.disabled = !canAdd;
+        addBtn.title = canAdd
+          ? 'Dedicate a train line to one ore'
+          : (maxLines <= 0 ? 'Build and activate a Train Depot first' : 'All depot line slots are in use');
+      }
+
+      const listEl = this._el['rail-lines-list'];
+      if (!listEl) return;
+
+      const { RESOURCE_DEFS } = this.simApi;
+      const items = lines.map((line, i) => ({ key: `ore:${line.ore}`, index: i, line }));
+
+      this._reconcileList(
+        listEl,
+        this._cache.railLines,
+        items,
+        (item) => {
+          const row = document.createElement('div');
+          row.className = 'fp-rail-row';
+
+          const oreEl = document.createElement('span');
+          oreEl.className = 'fp-rail-ore kg-mono text-bright';
+
+          // −/+ buttons read their line index from the data attribute at click
+          // time (updateFn keeps it fresh), so row reuse across index shifts
+          // after a removal can never fire with a stale index.
+          const downBtn = document.createElement('button');
+          downBtn.type = 'button';
+          downBtn.className = 'kg-link fp-hide-btn';
+          downBtn.textContent = '−';
+          downBtn.title = 'Remove one train from this line';
+          downBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const idx = this._railIdxOf(downBtn);
+            if (idx < 0) return;
+            const live = this._getRailLinesSafe(this.sim.state);
+            const cur = live[idx] ? live[idx].trains : 0;
+            if (typeof this.sim.setRailLineTrains === 'function') {
+              try { this.sim.setRailLineTrains(idx, Math.max(0, cur - 1)); }
+              catch (_) { /* sim rejects — no-op */ }
+            }
+            this.render();
+          });
+
+          const countEl = document.createElement('span');
+          countEl.className = 'fp-rail-count kg-mono text-bright';
+
+          const upBtn = document.createElement('button');
+          upBtn.type = 'button';
+          upBtn.className = 'kg-link fp-hide-btn';
+          upBtn.textContent = '+';
+          upBtn.title = 'Add one train to this line';
+          upBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const idx = this._railIdxOf(upBtn);
+            if (idx < 0) return;
+            const live = this._getRailLinesSafe(this.sim.state);
+            const cur = live[idx] ? live[idx].trains : 0;
+            if (typeof this.sim.setRailLineTrains === 'function') {
+              try { this.sim.setRailLineTrains(idx, cur + 1); }
+              catch (_) { /* sim rejects — no-op */ }
+            }
+            this.render();
+          });
+
+          const rateEl = document.createElement('span');
+          rateEl.className = 'fp-rail-rate kg-mono text-muted';
+
+          const track = document.createElement('div');
+          track.className = 'fp-progress-track fp-rail-bar';
+          const bar = document.createElement('div');
+          bar.className = 'fp-progress-fill fp-progress-green';
+          bar.style.width = '0%';
+          track.appendChild(bar);
+
+          const removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.className = 'kg-link fp-hide-btn fp-rail-remove';
+          removeBtn.textContent = '×';
+          removeBtn.title = 'Remove this rail line';
+          removeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const idx = this._railIdxOf(removeBtn);
+            if (idx < 0) return;
+            this.openRemoveRailLineModal(idx);
+          });
+
+          row.append(oreEl, downBtn, countEl, upBtn, rateEl, track, removeBtn);
+          return { el: row, oreEl, downBtn, countEl, upBtn, rateEl, track, bar, removeBtn };
+        },
+        (entry, item) => {
+          const line = item.line;
+          this._setText(
+            entry.oreEl,
+            (RESOURCE_DEFS && RESOURCE_DEFS[line.ore] && RESOURCE_DEFS[line.ore].name) || line.ore
+          );
+
+          // Keep click-time indices fresh (reconcile may re-key rows on removal)
+          const idxStr = String(item.index);
+          if (entry.downBtn.getAttribute('data-rail-idx') !== idxStr) {
+            entry.downBtn.setAttribute('data-rail-idx', idxStr);
+            entry.upBtn.setAttribute('data-rail-idx', idxStr);
+            entry.removeBtn.setAttribute('data-rail-idx', idxStr);
+          }
+
+          this._setText(entry.countEl, String(line.trains));
+
+          // Utilization %: prefer capacity/used; fall back to the reported
+          // utilization field (tolerating 0–1 fractions AND 0–100 percents).
+          // Zero capacity / undefined utilization → 0%.
+          const cap = line.capacityPerSec;
+          const used = line.usedPerSec;
+          let pct;
+          if (cap > 0) {
+            pct = Math.min(100, (used / cap) * 100);
+          } else if (line.utilization > 0) {
+            pct = Math.min(100, line.utilization <= 1.0001 ? line.utilization * 100 : line.utilization);
+          } else {
+            pct = 0;
+          }
+          if (!Number.isFinite(pct) || pct < 0) pct = 0;
+
+          this._setText(
+            entry.rateEl,
+            `${cap.toFixed(1)}/s · ${used.toFixed(1)}/s (${pct.toFixed(0)}%)`
+          );
+
+          const wStr = `${pct.toFixed(1)}%`;
+          if (entry.bar.style.width !== wStr) entry.bar.style.width = wStr;
+          // Bus-bar color pattern: red > 80, amber > 50, else green. The
+          // 'saturated' flag forces red regardless of the computed percent.
+          const red = line.saturated || pct > 80;
+          const amber = !red && pct > 50;
+          this._setClass(entry.bar, 'fp-progress-red', red);
+          this._setClass(entry.bar, 'fp-progress-amber', amber);
+          this._setClass(entry.bar, 'fp-progress-green', !red && !amber);
+        }
+      );
+    }
+
+    /** Click-time line index from a rail button (−1 when missing/invalid). */
+    _railIdxOf(btn) {
+      const raw = btn.getAttribute('data-rail-idx');
+      if (raw == null || raw === '') return -1;
+      const idx = Number(raw);
+      return Number.isInteger(idx) && idx >= 0 ? idx : -1;
+    }
+
+    openAddRailLineModal() {
+      const st = this.sim.state;
+      const { RESOURCE_DEFS } = this.simApi;
+      const options = this._getRailOreOptions(st);
+      const maxLines = this._getMaxRailLinesSafe(st);
+      const lines = this._getRailLinesSafe(st);
+
+      this._setText(this._el['modal-title'], 'Add Rail Line');
+      const body = this._el['modal-body'];
+      body.textContent = '';
+
+      const help = document.createElement('p');
+      help.className = 'text-muted';
+      help.style.margin = '0';
+      help.textContent = lines.length >= maxLines
+        ? `All ${maxLines} depot ${maxLines === 1 ? 'slot' : 'slots'} are in use — build another Train Depot to extend the network.`
+        : 'Dedicate trains to haul one ore by rail. Trains on a line stop contributing to general ore haulage.';
+      body.appendChild(help);
+
+      if (options.length === 0) {
+        const none = document.createElement('div');
+        none.className = 'text-muted';
+        none.textContent = 'No drillable ore deposits discovered yet — scan sectors with Radar or build a drill first.';
+        body.appendChild(none);
+      }
+
+      const oreRow = document.createElement('div');
+      oreRow.className = 'fp-kv-row';
+      const oreLbl = document.createElement('label');
+      oreLbl.className = 'fp-kv-label';
+      oreLbl.textContent = 'Ore:';
+      const select = document.createElement('select');
+      select.className = 'fp-select kg-mono';
+      for (const k of options) {
+        const opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = (RESOURCE_DEFS && RESOURCE_DEFS[k] && RESOURCE_DEFS[k].name) || k;
+        select.appendChild(opt);
+      }
+      select.value = options[0] || '';
+      oreRow.append(oreLbl, select);
+
+      const errEl = document.createElement('div');
+      errEl.className = 'fp-modal-err text-red';
+      errEl.style.fontSize = '11px';
+      this._setHidden(errEl, true);
+
+      body.append(oreRow, errEl);
+
+      const foot = this._el['modal-footer'];
+      foot.textContent = '';
+
+      const createBtn = document.createElement('button');
+      createBtn.type = 'button';
+      createBtn.className = 'kg-btn';
+      createBtn.textContent = 'Create';
+      if (options.length === 0) createBtn.disabled = true;
+      createBtn.addEventListener('click', () => {
+        const ore = select.value;
+        const fail = (msg) => {
+          this._setText(errEl, msg);
+          this._setHidden(errEl, false);
+        };
+        if (!ore) { fail('Choose an ore to haul.'); return; }
+        let ok = false;
+        if (typeof this.sim.createRailLine === 'function') {
+          try { ok = this.sim.createRailLine(ore) !== false; }
+          catch (_) { ok = false; }
+        }
+        if (!ok) {
+          fail(typeof this.sim.createRailLine === 'function'
+            ? 'The depot rejected that rail line.'
+            : 'Rail line API not available yet.');
+          return;
+        }
+        this.closeModal();
+        this.render();
+      });
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'kg-btn';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => this.closeModal());
+
+      foot.append(createBtn, cancelBtn);
+      this._setHidden(this._el['modal-backdrop'], false);
+    }
+
+    openRemoveRailLineModal(index) {
+      const st = this.sim.state;
+      const lines = this._getRailLinesSafe(st);
+      const line = lines[index];
+      if (!line) return;
+      const { RESOURCE_DEFS } = this.simApi;
+      const oreName = (RESOURCE_DEFS && RESOURCE_DEFS[line.ore] && RESOURCE_DEFS[line.ore].name) || line.ore;
+
+      // Destructive action → confirm modal (same pattern as reset/prestige).
+      this._setText(this._el['modal-title'], 'Remove Rail Line');
+      const body = this._el['modal-body'];
+      body.textContent = '';
+
+      const p = document.createElement('p');
+      p.style.margin = '0';
+      p.textContent = `Remove the ${oreName} rail line? Its ${line.trains} train${line.trains === 1 ? '' : 's'} will return to general haulage.`;
+      body.appendChild(p);
+
+      const foot = this._el['modal-footer'];
+      foot.textContent = '';
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'kg-btn kg-btn-danger';
+      removeBtn.textContent = 'Remove';
+      removeBtn.addEventListener('click', () => {
+        if (typeof this.sim.removeRailLine === 'function') {
+          try { this.sim.removeRailLine(index); }
+          catch (_) { /* sim rejects — leave state untouched */ }
+        }
+        this.closeModal();
+        this.render();
+      });
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'kg-btn';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => this.closeModal());
+
+      foot.append(removeBtn, cancelBtn);
+      this._setHidden(this._el['modal-backdrop'], false);
     }
 
     _renderDefenseTab(st, tel) {
@@ -956,15 +1622,211 @@
       const activeGun = this.sim.getActiveBuildingCount('gunTurret');
       const activeLaser = this.sim.getActiveBuildingCount('laserTurret');
       this._setText(this._el['def-evo-val'], `${(st.evolution * 100).toFixed(3)}% (${evoTier})`);
-      this._setText(this._el['def-wave-val'], `${tel.pollutionPerMin.toFixed(1)}/m · Wave ${Math.floor(st.waveProgress)}%`);
+      // Scrubber telemetry is null-guarded (tel.scrubbedPerMin may be undefined until sim.js updates land)
+      const scrubbed = (tel && tel.scrubbedPerMin) || 0;
+      const scrubSuffix = scrubbed > 0 ? ` · Scrubbed ${scrubbed.toFixed(1)}/m` : '';
+      this._setText(this._el['def-wave-val'], `${tel.pollutionPerMin.toFixed(1)}/m${scrubSuffix} · Wave ${Math.floor(st.waveProgress)}%`);
       this._setText(
         this._el['def-turret-val'],
         `${activeGun}/${st.buildings.gunTurret || 0} Gun Turrets · ${activeLaser}/${st.buildings.laserTurret || 0} Laser Turrets`
       );
-      this._setHidden(this._el['btn-repair-wrap'], !st.damaged);
+
+      // Artillery turrets (Military 2) + cannon shell stock
+      const activeArtillery = this.sim.getActiveBuildingCount('artilleryTurret');
+      const ownedArtillery = st.buildings.artilleryTurret || 0;
+      const showArtillery = ownedArtillery > 0 || !!st.tech.military2;
+      this._setHidden(this._el['def-artillery-section'], !showArtillery);
+      if (showArtillery) {
+        this._setText(this._el['def-artillery-val'], `${activeArtillery}/${ownedArtillery} Artillery Turrets`);
+      }
+
+      const showShells = ownedArtillery > 0;
+      this._setHidden(this._el['def-shell-row'], !showShells);
+      if (showShells) {
+        const shells = Math.floor(st.resources.cannonShell || 0);
+        const shellCap = this.sim.getStorageCap('cannonShell');
+        this._setText(this._el['def-shell-val'], `${shells} / ${shellCap}`);
+        this._setClass(this._el['def-shell-val'], 'text-red', shells <= 0);
+        this._setClass(this._el['def-shell-val'], 'text-amber', shells > 0);
+      }
+
+      // Fortifications: wall integrity & biter nests.
+      // Every new sim field/method is null-guarded so the UI never crashes
+      // regardless of whether the concurrent sim.js updates have landed.
+      const wallsSection = this._el['def-walls-section'];
+      if (wallsSection) {
+        const ownedStoneWall = (st.buildings && st.buildings.stoneWall) || 0;
+        const ownedSteelWall = (st.buildings && st.buildings.steelWall) || 0;
+        const wallHP = st.wallHP || 0;
+        const showWalls = ownedStoneWall > 0 || ownedSteelWall > 0 || wallHP > 0;
+        this._setHidden(wallsSection, !showWalls);
+
+        if (showWalls) {
+          const capacity = typeof this.sim.getWallCapacity === 'function'
+            ? (Number(this.sim.getWallCapacity()) || 0)
+            : 0;
+          const hp = Math.max(0, Math.round(wallHP));
+          const pct = capacity > 0 ? Math.min(100, (hp / capacity) * 100) : 0;
+
+          const wallValEl = this._el['def-wall-val'];
+          if (wallValEl) {
+            this._setText(wallValEl, `${hp} / ${capacity}`);
+            this._setClass(wallValEl, 'text-red', hp <= 0);
+            this._setClass(wallValEl, 'text-amber', hp > 0 && pct < 50);
+            this._setClass(wallValEl, 'text-green', hp > 0 && pct >= 50);
+          }
+
+          const wallBarEl = this._el['def-wall-bar'];
+          if (wallBarEl) {
+            const widthStr = `${pct.toFixed(1)}%`;
+            if (wallBarEl.style.width !== widthStr) wallBarEl.style.width = widthStr;
+            this._setClass(wallBarEl, 'fp-progress-red', pct <= 0);
+            this._setClass(wallBarEl, 'fp-progress-amber', pct > 0 && pct < 50);
+            this._setClass(wallBarEl, 'fp-progress-green', pct >= 50);
+          }
+
+          const nestValEl = this._el['def-nest-val'];
+          if (nestValEl) {
+            const nests = st.nests || 0;
+            this._setText(nestValEl, `${nests} active`);
+            this._setClass(nestValEl, 'text-amber', nests > 4);
+          }
+        }
+      }
+
+      // Update belt damage display. Mirrors the top-bar condition: show the
+      // section whenever damage exists (including legacy saves where only the
+      // `damaged` flag is set), so the repair button never dangles alone.
+      const damageLevel = st.damageLevel || 0;
+      const isDamaged = damageLevel > 0 || !!st.damaged;
+      const integrity = Math.max(0, Math.min(100, 100 - damageLevel));
+
+      this._setHidden(this._el['belt-damage-section'], !isDamaged);
+      if (isDamaged) {
+        this._setText(this._el['belt-damage-val'], `${integrity}%`);
+        const bar = this._el['belt-damage-bar'];
+        if (bar.style.width !== `${integrity}%`) {
+          bar.style.width = `${integrity}%`;
+        }
+        // Color the damage bar
+        this._setClass(bar, 'fp-progress-green', integrity > 50);
+        this._setClass(bar, 'fp-progress-amber', integrity > 25 && integrity <= 50);
+        this._setClass(bar, 'fp-progress-red', integrity <= 25);
+      }
+      
+      this._setHidden(this._el['btn-repair-wrap'], !isDamaged);
+
+      // Dynamic wall repair cost (v2 batch 2 contract: sim.getWallRepairCost()
+      // replaces the flat 50). Falls back to the legacy 50 when the method
+      // hasn't landed or returns garbage. No affordability dimming: the
+      // existing button never had it (sim.repairWalls validates and no-ops).
+      const wallRepairBtn = this._el['btn-wall-repair'];
+      if (wallRepairBtn) {
+        let wallCost = 50;
+        if (typeof this.sim.getWallRepairCost === 'function') {
+          try {
+            const c = Number(this.sim.getWallRepairCost());
+            if (Number.isFinite(c) && c > 0) wallCost = Math.round(c);
+          } catch (_) { /* keep fallback 50 */ }
+        }
+        this._setText(wallRepairBtn, `Repair Walls (${wallCost} Steel Plates)`);
+      }
 
       const unlockedDefense = this.sim.getUnlockedBuildings('defense');
       this._renderBuildingGrid(this._el['defense-grid'], this._cache.defense, unlockedDefense, false);
+    }
+
+    _renderSpaceTab(st) {
+      const activeHubs = (st.buildings.spacePlatformHub || 0);
+      this._setText(this._el['space-rockets'], st.rocketsLaunched || 0);
+      const hubStatus = activeHubs > 0
+        ? `Deployed — ${activeHubs} hub(s) live`
+        : 'Not deployed — build a Space Platform Hub';
+      this._setText(this._el['space-platform-status'], hubStatus);
+
+      this._renderPrestige(st);
+
+      const unlockedSpace = this.sim.getUnlockedBuildings('space');
+      this._renderBuildingGrid(this._el['space-grid'], this._cache.space, unlockedSpace, true, false);
+    }
+
+    // -----------------------------------------------------------------------
+    // v2: Achievements & Prestige
+    // Every sim API below is contract-based and null-guarded (typeof checks +
+    // try/catch) because sim.js may lag behind or reject malformed state.
+    // -----------------------------------------------------------------------
+    _getAchievementList() {
+      try {
+        if (typeof this.sim.getAchievementList !== 'function') return null;
+        const list = this.sim.getAchievementList();
+        return Array.isArray(list) ? list : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    _renderAchievementsButton() {
+      const btn = this._el['btn-achievements'];
+      if (!btn) return;
+      const list = this._getAchievementList();
+      if (!list) {
+        // API not available yet — keep the button hidden instead of showing garbage
+        this._setHidden(btn, true);
+        return;
+      }
+      let earned = 0;
+      for (const a of list) if (a && a.earned) earned++;
+      this._setHidden(btn, false);
+      this._setText(btn, `🏆 ${earned}/${list.length}`);
+    }
+
+    _renderPrestige(st) {
+      const section = this._el['prestige-section'];
+      if (!section) return;
+
+      // Hide-safe when the prestige API hasn't landed in sim.js yet
+      const hasApi = typeof this.sim.canPrestige === 'function' &&
+        typeof this.sim.prestigePointsAvailable === 'function';
+      this._setHidden(section, !hasApi);
+      if (!hasApi) return;
+
+      const points = Math.max(0, Math.floor(Number(st.prestigePoints) || 0));
+      const count = Math.max(0, Math.floor(Number(st.prestigeCount) || 0));
+
+      let mult = 1;
+      if (typeof this.sim.getProductionMult === 'function') {
+        try {
+          const m = Number(this.sim.getProductionMult());
+          if (Number.isFinite(m) && m > 0) mult = m;
+        } catch (_) { /* keep base 1.0 */ }
+      }
+
+      let avail = 0;
+      try {
+        const a = Number(this.sim.prestigePointsAvailable());
+        if (Number.isFinite(a) && a > 0) avail = Math.floor(a);
+      } catch (_) { avail = 0; }
+
+      this._setText(this._el['prestige-points'], String(points));
+      this._setText(this._el['prestige-mult'], `+${Math.round((mult - 1) * 100)}%`);
+      this._setText(this._el['prestige-avail'], `+${avail}`);
+
+      const countRow = this._el['prestige-count-row'];
+      if (countRow) {
+        this._setHidden(countRow, count <= 0);
+        this._setText(this._el['prestige-count'], String(count));
+      }
+
+      const btn = this._el['btn-prestige'];
+      if (btn) {
+        let can = false;
+        try { can = !!this.sim.canPrestige(); } catch (_) { can = false; }
+        if (btn.disabled !== !can) btn.disabled = !can;
+        this._setClass(btn, 'kg-btn-disabled', !can);
+        btn.title = can
+          ? `Reset your factory for +${avail} permanent point(s), +10% production each. Achievements kept.`
+          : 'Requires: 1 rocket launched + 1 prestige point';
+      }
     }
 
     _renderEngineerQueue(st) {
@@ -988,7 +1850,7 @@
       } else if (head.buildAfter) {
         headLabel = head.buildAfter.busLane
           ? 'Place Bus Lane'
-          : `Place ${BUILDING_DEFS[head.buildAfter.bKey].name}`;
+          : `Place ${BUILDING_DEFS[head.buildAfter.bKey]?.name || head.buildAfter.bKey}`;
       }
 
       const formatQueueItem = (q) => {
@@ -996,7 +1858,7 @@
         if (q.buildAfter) {
           return q.buildAfter.busLane
             ? 'Place Bus Lane'
-            : `Place ${BUILDING_DEFS[q.buildAfter.bKey].name}`;
+            : `Place ${BUILDING_DEFS[q.buildAfter.bKey]?.name || q.buildAfter.bKey}`;
         }
         return 'Task';
       };
@@ -1055,7 +1917,7 @@
 
       const { RESOURCE_DEFS } = this.simApi;
       this._setText(this._el['tt-title'], ttData.title);
-      const descText = ttData.desc + (ttData.usedSmart ? ' (*Auto-queues missing intermediates)' : '');
+      const descText = (ttData.desc || '') + (ttData.usedSmart ? ' (*Auto-queues missing intermediates)' : '');
       this._setText(this._el['tt-desc'], descText);
 
       const costEl = this._el['tt-costs'];
@@ -1068,6 +1930,7 @@
         costEl.appendChild(div);
         return;
       }
+      if (!ttData.costs || typeof ttData.costs !== 'object') return;
 
       const mult = ttData.mult || 1;
       for (const [k, v] of Object.entries(ttData.costs)) {
@@ -1150,7 +2013,9 @@
     }
 
     _renderResourceTooltip(ttData) {
-      const bd = this.sim.getResourceBreakdown(ttData.resKey);
+      // Null-guarded: breakdown API may be absent mid sim.js refactor.
+      const bd = this.sim.getResourceBreakdown(ttData.resKey) ||
+        { producers: [], consumers: [], prodTotal: 0, consTotal: 0, net: 0 };
       const stored = this.sim.state.resources[ttData.resKey] || 0;
       const cap = this.sim.getStorageCap(ttData.resKey);
       const reserve = this.sim.state.minReserve[ttData.resKey] || 0;
@@ -1318,6 +2183,166 @@
       input.focus();
     }
 
+    openRequesterConfigModal(bKey) {
+      const { BUILDING_DEFS, RESOURCE_DEFS } = this.simApi;
+      const def = BUILDING_DEFS[bKey];
+      const cfg = this._getRequesterConfig(bKey);
+
+      this._setText(
+        this._el['modal-title'],
+        `${(def && def.name) || 'Requester Station'} — Configure`
+      );
+      const body = this._el['modal-body'];
+      body.textContent = '';
+
+      // Current machine status (getBuildingStatus returns null when healthy;
+      // sim API is contract-guarded).
+      let status = null;
+      try {
+        if (typeof this.sim.getBuildingStatus === 'function' && def) {
+          status = this.sim.getBuildingStatus(bKey, def) || null;
+        }
+      } catch (_) { status = null; }
+
+      const statusRow = document.createElement('div');
+      statusRow.className = 'fp-kv-row';
+      const statusLbl = document.createElement('span');
+      statusLbl.className = 'fp-kv-label';
+      statusLbl.textContent = 'Status:';
+      const statusVal = document.createElement('span');
+      statusVal.className = 'kg-mono text-bright';
+      if (status) {
+        if (status.tone === 'red') statusVal.className = 'kg-mono text-red';
+        else if (status.tone === 'amber') statusVal.className = 'kg-mono text-amber';
+        else if (status.tone === 'muted') statusVal.className = 'kg-mono text-muted';
+        statusVal.textContent = String(status.text);
+      } else {
+        statusVal.textContent = 'operational';
+      }
+      statusRow.append(statusLbl, statusVal);
+      body.appendChild(statusRow);
+
+      // Current recipe (informational — getRequesterRecipe may be absent).
+      let recipeKey = null;
+      try {
+        if (typeof this.sim.getRequesterRecipe === 'function') {
+          const rk = this.sim.getRequesterRecipe(bKey);
+          if (typeof rk === 'string' && rk) recipeKey = rk;
+        }
+      } catch (_) { recipeKey = null; }
+      if (recipeKey) {
+        const recRow = document.createElement('div');
+        recRow.className = 'fp-kv-row';
+        const recLbl = document.createElement('span');
+        recLbl.className = 'fp-kv-label';
+        recLbl.textContent = 'Recipe:';
+        const recVal = document.createElement('span');
+        recVal.className = 'kg-mono text-bright';
+        recVal.textContent = RESOURCE_DEFS[recipeKey] ? RESOURCE_DEFS[recipeKey].name : recipeKey;
+        recRow.append(recLbl, recVal);
+        body.appendChild(recRow);
+      }
+
+      const help = document.createElement('p');
+      help.className = 'text-muted';
+      help.style.margin = '0';
+      help.textContent = 'Auto-requests the selected item until local storage reaches the target amount.';
+      body.appendChild(help);
+
+      // Resource select — producible resources derived from recipe outputs.
+      const options = this._getRequesterResourceOptions();
+      const resRow = document.createElement('div');
+      resRow.className = 'fp-kv-row';
+      const resLbl = document.createElement('label');
+      resLbl.className = 'fp-kv-label';
+      resLbl.textContent = 'Request Resource:';
+      const select = document.createElement('select');
+      select.className = 'fp-select kg-mono';
+      for (const k of options) {
+        const opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = RESOURCE_DEFS[k] ? RESOURCE_DEFS[k].name : k;
+        select.appendChild(opt);
+      }
+      if (cfg && cfg.resource && options.indexOf(cfg.resource) === -1 && RESOURCE_DEFS[cfg.resource]) {
+        // Saved config references a resource outside the derived list — keep
+        // it selectable so the prefill never lies about the current setting.
+        const opt = document.createElement('option');
+        opt.value = cfg.resource;
+        opt.textContent = RESOURCE_DEFS[cfg.resource].name;
+        select.insertBefore(opt, select.firstChild || null);
+      }
+      select.value = (cfg && cfg.resource) || options[0] || '';
+      resRow.append(resLbl, select);
+
+      // Target input (min 1). Unconfigured stations default to 500.
+      const tgtRow = document.createElement('div');
+      tgtRow.className = 'fp-kv-row';
+      const tgtLbl = document.createElement('label');
+      tgtLbl.className = 'fp-kv-label';
+      tgtLbl.textContent = 'Request Target:';
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '1';
+      input.step = '10';
+      input.className = 'fp-input kg-mono';
+      const tgtNum = cfg ? Math.floor(Number(cfg.target)) : NaN;
+      input.value = String(Number.isFinite(tgtNum) && tgtNum >= 1 ? tgtNum : 500);
+      tgtRow.append(tgtLbl, input);
+
+      const errEl = document.createElement('div');
+      errEl.className = 'fp-modal-err text-red';
+      errEl.style.fontSize = '11px';
+      this._setHidden(errEl, true);
+
+      body.append(resRow, tgtRow, errEl);
+
+      const foot = this._el['modal-footer'];
+      foot.textContent = '';
+
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'kg-btn';
+      saveBtn.textContent = 'Save';
+      if (options.length === 0) saveBtn.disabled = true;
+      saveBtn.addEventListener('click', () => {
+        const resource = select.value;
+        const target = Number(String(input.value).trim());
+        const fail = (msg) => {
+          this._setText(errEl, msg);
+          this._setHidden(errEl, false);
+        };
+        if (!resource) { fail('Choose a resource to request.'); return; }
+        if (!Number.isFinite(target) || target < 1) {
+          fail('Target must be a number of 1 or more.');
+          return;
+        }
+        let ok = false;
+        if (typeof this.sim.setRequesterConfig === 'function') {
+          try { ok = this.sim.setRequesterConfig(bKey, resource, target) !== false; }
+          catch (_) { ok = false; }
+        }
+        if (!ok) {
+          fail(typeof this.sim.setRequesterConfig === 'function'
+            ? 'Requester rejected that configuration.'
+            : 'Configuration API not available yet.');
+          return;
+        }
+        this.closeModal();
+        this.render();
+      });
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'kg-btn';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => this.closeModal());
+
+      foot.append(saveBtn, cancelBtn);
+      this._setHidden(this._el['modal-backdrop'], false);
+      input.focus();
+    }
+
     openHotkeysModal() {
       this._setText(this._el['modal-title'], 'Keyboard & Mouse Shortcuts');
       const body = this._el['modal-body'];
@@ -1326,11 +2351,12 @@
       const rows = [
         ['Space', 'Pause / Resume simulation'],
         ['[ / ] or - / =', 'Decrease / Increase speed'],
-        ['1 – 5', 'Switch unlocked main tabs'],
+        ['1 - 6', 'Switch unlocked main tabs'],
         ['Q / W / E / R / T', 'Factory sub-tabs (All / Extract / Smelt / Craft / Power)'],
         ['M', 'Cycle Buy multiplier (1x / 5x / 10x / max)'],
         ['G', 'Toggle Auto-queue missing intermediates'],
         ['H', 'Toggle Show hidden items'],
+        ['A', 'Toggle achievements & statistics'],
         ['Shift + X', 'Cancel Engineer handcraft queue'],
         ['Shift + R', 'Cancel active research'],
         ['?', 'Toggle this shortcuts window'],
@@ -1390,6 +2416,234 @@
       cancelBtn.addEventListener('click', () => this.closeModal());
 
       foot.append(resetBtn, cancelBtn);
+      this._setHidden(this._el['modal-backdrop'], false);
+    }
+
+    openAchievementsModal() {
+      const list = this._getAchievementList() || [];
+      let earned = 0;
+      for (const a of list) if (a && a.earned) earned++;
+
+      this._setText(
+        this._el['modal-title'],
+        list.length > 0 ? `Achievements — ${earned}/${list.length} Earned` : 'Achievements'
+      );
+      const body = this._el['modal-body'];
+      body.textContent = '';
+
+      if (list.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'text-muted';
+        empty.textContent = 'Achievement data unavailable.';
+        body.appendChild(empty);
+      } else {
+        const grid = document.createElement('div');
+        grid.className = 'fp-ach-grid';
+        for (const a of list) {
+          if (!a) continue;
+          const item = document.createElement('div');
+          item.className = a.earned ? 'fp-ach-item fp-ach-item-earned' : 'fp-ach-item';
+
+          const nameEl = document.createElement('div');
+          nameEl.className = 'fp-ach-name';
+          nameEl.textContent = `${a.earned ? '🏆' : '🔒'} ${a.name || a.id || 'Achievement'}`;
+
+          const metaEl = document.createElement('div');
+          if (a.earned) {
+            // Bright earned entry: show the date it was unlocked
+            const ts = Number(a.earnedAt);
+            metaEl.className = 'fp-ach-meta kg-mono text-amber';
+            metaEl.textContent = (Number.isFinite(ts) && ts > 0)
+              ? new Date(ts).toLocaleDateString()
+              : 'Earned';
+          } else {
+            // Dimmed locked entry: show the requirement description
+            metaEl.className = 'fp-ach-meta kg-mono text-muted';
+            metaEl.textContent = a.desc || '';
+          }
+
+          item.append(nameEl, metaEl);
+          grid.appendChild(item);
+        }
+        body.appendChild(grid);
+      }
+
+      // Lifetime statistics (st.stats is null-guarded — absent on pre-v2 saves)
+      const stats = (this.sim.state && this.sim.state.stats) || {};
+      const statSec = document.createElement('div');
+      statSec.className = 'fp-sub-section';
+      const head = document.createElement('div');
+      head.className = 'fp-sec-title';
+      head.textContent = 'Statistics';
+      statSec.appendChild(head);
+
+      const statRows = [
+        ['Techs Completed', stats.techsCompleted],
+        ['Waves Repelled', stats.wavesRepelled],
+        ['Waves Breached', stats.wavesBreached],
+        ['Nests Destroyed', stats.nestsDestroyed],
+        ['Belt Repairs', stats.beltRepairs],
+        ['Wall Repairs', stats.wallRepairs],
+        ['Plates Produced', stats.platesProduced]
+      ];
+      for (const [label, raw] of statRows) {
+        const n = Math.max(0, Math.floor(Number(raw) || 0));
+        const row = document.createElement('div');
+        row.className = 'fp-kv-row';
+        const l = document.createElement('span');
+        l.className = 'fp-kv-label';
+        l.textContent = label;
+        const v = document.createElement('span');
+        v.className = 'kg-mono text-bright';
+        v.textContent = n.toLocaleString();
+        row.append(l, v);
+        statSec.appendChild(row);
+      }
+      body.appendChild(statSec);
+
+      const foot = this._el['modal-footer'];
+      foot.textContent = '';
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'kg-btn';
+      closeBtn.textContent = 'Close';
+      closeBtn.addEventListener('click', () => this.closeModal());
+      foot.appendChild(closeBtn);
+      this._setHidden(this._el['modal-backdrop'], false);
+    }
+
+    openPrestigeConfirmModal() {
+      let avail = 0;
+      try {
+        if (typeof this.sim.prestigePointsAvailable === 'function') {
+          const a = Number(this.sim.prestigePointsAvailable());
+          if (Number.isFinite(a) && a > 0) avail = Math.floor(a);
+        }
+      } catch (_) { avail = 0; }
+
+      this._setText(this._el['modal-title'], 'New Escape Pod');
+      const body = this._el['modal-body'];
+      body.textContent = '';
+
+      const p = document.createElement('p');
+      p.style.margin = '0';
+      p.textContent = `Reset your entire factory? You keep achievements and gain +${avail} permanent points (+10% each). This cannot be undone.`;
+      body.appendChild(p);
+
+      const foot = this._el['modal-footer'];
+      foot.textContent = '';
+
+      const confirmBtn = document.createElement('button');
+      confirmBtn.type = 'button';
+      confirmBtn.className = 'kg-btn kg-btn-danger';
+      confirmBtn.textContent = 'Confirm';
+      confirmBtn.addEventListener('click', () => {
+        if (typeof this.sim.doPrestige === 'function') {
+          try {
+            this.sim.doPrestige();
+          } catch (err) {
+            console.error('doPrestige failed:', err);
+          }
+        }
+        this.closeModal();
+        this.render();
+        // If the reset hid the current tab (space unlocks vanish with the factory),
+        // fall back to the Factory tab like the wipe flow does.
+        if (this.activeTab === 'space' && typeof this.sim.getUnlockState === 'function') {
+          const unlocks = this.sim.getUnlockState() || {};
+          if (unlocks.showSpaceTab === false) this.switchTab('factory');
+        }
+      });
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'kg-btn';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => this.closeModal());
+
+      foot.append(confirmBtn, cancelBtn);
+      this._setHidden(this._el['modal-backdrop'], false);
+    }
+
+    _fmtDuration(sec) {
+      const s = Math.max(0, Math.floor(Number(sec) || 0));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const ss = s % 60;
+      if (h > 0) return (m > 0 || ss > 0) ? `${h}h ${m}m` : `${h}h`;
+      if (m > 0) return ss > 0 ? `${m}m ${ss}s` : `${m}m`;
+      return `${ss}s`;
+    }
+
+    _fmtGainQty(q) {
+      const n = Number(q);
+      if (!Number.isFinite(n) || n <= 0) return '0';
+      if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`;
+      if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+      return Number.isInteger(n) ? String(n) : n.toFixed(1);
+    }
+
+    showOfflineSummary(report) {
+      if (!report) return;
+      const { RESOURCE_DEFS } = this.simApi;
+
+      const elapsedSec = Math.max(0, Number(report.elapsedSec) || 0);
+      const cappedRaw = Number(report.cappedSec);
+      const cappedSec = Number.isFinite(cappedRaw) ? Math.max(0, cappedRaw) : elapsedSec;
+      const gains = (report.gains && typeof report.gains === 'object') ? report.gains : {};
+
+      this._setText(this._el['modal-title'], 'While You Were Away');
+      const body = this._el['modal-body'];
+      body.textContent = '';
+
+      const head = document.createElement('p');
+      head.style.margin = '0';
+      head.textContent = `While you were away (${this._fmtDuration(elapsedSec)}):`;
+      body.appendChild(head);
+
+      const gainKeys = Object.keys(gains).filter(k => Number(gains[k]) > 0);
+      if (gainKeys.length === 0) {
+        const none = document.createElement('div');
+        none.className = 'text-muted';
+        none.textContent = 'No resources produced while away.';
+        body.appendChild(none);
+      } else {
+        const list = document.createElement('div');
+        list.className = 'fp-tt-costs';
+        for (const k of gainKeys) {
+          const row = document.createElement('div');
+          row.className = 'fp-tt-cost-row text-green';
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = RESOURCE_DEFS[k]?.name || k;
+          const qtySpan = document.createElement('span');
+          qtySpan.textContent = `+${this._fmtGainQty(gains[k])}`;
+          row.append(nameSpan, qtySpan);
+          list.appendChild(row);
+        }
+        body.appendChild(list);
+      }
+
+      if (cappedSec < elapsedSec - 0.5) {
+        const capNote = document.createElement('div');
+        capNote.className = 'text-amber';
+        capNote.textContent = `Offline gains capped at ${this._fmtDuration(cappedSec)}.`;
+        body.appendChild(capNote);
+      }
+
+      const rateNote = document.createElement('div');
+      rateNote.className = 'text-muted';
+      rateNote.style.fontSize = '11px';
+      rateNote.textContent = 'Gains calculated at 50% offline rate.';
+      body.appendChild(rateNote);
+
+      const foot = this._el['modal-footer'];
+      foot.textContent = '';
+      const collectBtn = document.createElement('button');
+      collectBtn.type = 'button';
+      collectBtn.className = 'kg-btn';
+      collectBtn.textContent = 'Collect';
+      collectBtn.addEventListener('click', () => this.closeModal());
+      foot.appendChild(collectBtn);
       this._setHidden(this._el['modal-backdrop'], false);
     }
 

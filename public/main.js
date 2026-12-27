@@ -43,7 +43,26 @@
     const saved = loadSavedState();
     const sim = new FactorySimulation(saved);
 
-    if (saved && saved.lastSaveTime) {
+    // v2 offline progress: apply gains ONCE during bootstrap, before the first
+    // render/tick (contract: sim.applyOfflineProgress() -> report | null, and
+    // the gains are already applied by the sim — the modal is informational).
+    let offlineReport = null;
+    if (typeof sim.applyOfflineProgress === 'function') {
+      try {
+        offlineReport = sim.applyOfflineProgress() || null;
+      } catch (err) {
+        console.error('applyOfflineProgress failed:', err);
+        offlineReport = null;
+      }
+    }
+
+    // Legacy v1 catch-up fallback: applyOfflineProgress reads live telemetry
+    // rates, which stay empty until the first tick — so on a fresh boot it
+    // returns null even after long absences. Fall back to simulateOffline so
+    // players never regress below v1 offline behavior. Safe to combine: when
+    // the v2 call succeeds it consumes lastSaveTime and returns non-null,
+    // which skips this branch entirely (no double-crediting).
+    if (!offlineReport && saved && saved.lastSaveTime && typeof sim.simulateOffline === 'function') {
       const elapsedSec = (Date.now() - saved.lastSaveTime) / 1000;
       sim.simulateOffline(elapsedSec);
     }
@@ -91,8 +110,12 @@
     ui.setSpeedActive(simSpeed);
     ui.render();
 
+    // Informational summary of the offline gains applied above (non-null only
+    // when the sim actually simulated away-time production).
+    if (offlineReport) ui.showOfflineSummary(offlineReport);
+
     // Keyboard shortcuts
-    const tabOrder = ['factory', 'handcraft', 'science', 'logistics', 'defense'];
+    const tabOrder = ['factory', 'handcraft', 'science', 'logistics', 'defense', 'space'];
     const speedSteps = [0, 1, 2, 5, 10];
     const subTabKeys = { q: 'all', w: 'extract', e: 'smelt', r: 'craft', t: 'power' };
 
@@ -131,7 +154,7 @@
       }
 
       const idx = Number(e.key) - 1;
-      if (idx >= 0 && idx < tabOrder.length && e.key >= '1' && e.key <= '5') {
+      if (idx >= 0 && idx < tabOrder.length && e.key >= '1' && e.key <= '6') {
         const tabName = tabOrder[idx];
         const tabBtn = document.getElementById(`tab-${tabName}`);
         if (tabBtn && !tabBtn.classList.contains('hidden')) {
@@ -163,6 +186,9 @@
         ui.render();
       } else if (lower === 'h') {
         ui.toggleShowHidden();
+      } else if (lower === 'a') {
+        if (ui.isModalOpen()) ui.closeModal();
+        else ui.openAchievementsModal();
       }
     });
 
@@ -210,3 +236,4 @@
     bootstrap();
   }
 }());
+
