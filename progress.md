@@ -192,4 +192,12 @@ Full quality audit finished. Fixes applied:
 - **Test infrastructure**: all 15 suites moved into `tests/` (1,225+ checks), `npm test` runner, **CI now runs tests on every push/PR** (`.github/workflows/test.yml`) — broken builds can no longer reach Firebase deploy or APK release. README/CHANGELOG created.
 - **Known pacing note** (bot finding, not fixed): `steelProcessing` research gap ~66k–87k ticks mid-game (red-science pack-starved pre-electronics); self-resolves, tune if it feels bad in play.
 
+#### Batch 4 ✅ COMPLETE (Accumulators, endgame goal, toasts)
+- **Accumulators** (Factory/Power tab, `solarEnergy` tech, 10 iron + 10 copper + 5 plastic): 300 MJ each — buffers ~10–20 min of mid-game demand. Charges from surplus, discharges up to the current deficit; `powerSat` reflects storage so production/research/scrubbers/turrets all ride it out automatically. No feedback loop (discharge never touches demand or fuel burn — proven by test). Telemetry: stored/capacity/pct. Playtester now buys 20 and holds powerSat 1 through the brownout era.
+- **"Protocol Complete" endgame goal**: 16th achievement — Promethium Mastery 5 + 10 rockets → **permanent +5% production that survives prestige**. Gold celebration banner + achievement toast on unlock.
+- **Achievement toasts**: mid-session unlock notifications (top-right stack, max 3 with queueing, click/timer dismiss, reduced-motion aware). Seeded on load so saves/prestige resets never spam.
+- **Grid chip**: top-bar `Grid: X / Y MJ (Z%)` with zero-layout-shift fill bar, shown only when accumulators exist.
+- **Test infra**: `run_all.js` tolerates missing suites (SKIP); batch-4 suites registered; playtest bot updated (accumulator wish-list + milestone).
+- **Verified:** batch4_sim 113/113 · batch4_ui 58/58 · all 17 suites via `npm test` · playtest Scenarios A & D re-run clean (D: 0 hits on corrupt-save injection).
+
 ---

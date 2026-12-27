@@ -2,16 +2,22 @@
 
 All notable changes to Factory Protocol. Format loosely follows Keep a Changelog.
 
-## [Unreleased] — v2 Batch 3
+## [Unreleased] — v2
 
-### Added
+### Batch 4 — Accumulators & endgame goal
+- **Accumulators**: 300 MJ energy storage building (`solarEnergy` tech) — charges from surplus power, discharges during brownouts (mitigates the measured powerSat 0.24–0.45 era); storage-aware `powerSat` flows to all electric buildings; top-bar `Grid: X / Y MJ (Z%)` chip.
+- **"Protocol Complete" endgame goal**: 16th achievement (Promethium Mastery 5 + 10 rockets) granting a **permanent +5% production bonus that survives prestige**; gold celebration banner.
+- **Achievement toasts**: mid-session unlock notifications (queued stack, max 3, click/timer dismiss, reduced-motion aware, load/prestige-spam safe).
+- Playtester bot buys accumulators; `run_all.js` tolerates missing suites (SKIP) and registers batch-4 suites.
+
+### Batch 3 — Rail network & playtesting
 - **Rail network**: Train Depots enable rail lines — assign an ore for +50% drill yield, throttled by line throughput (10/s base + 5/s per assigned train, shared per-ore budget). Saturation warnings, EMA utilization telemetry, `rail cap` status, assigned/unassigned train split for the global +25% mining bonus.
 - **Rail UI panel**: Logistics-tab network manager with utilization bars, train allocation, add/remove line modals.
 - **Playtester bot** (`npm run test:playtest`): heuristic AI player — 300k-tick progression, 2 prestige cycles (cycle 2 measured 5.48× faster), save/load soak (zero drift), corrupt-save injection, AFK/offline drift.
-- **CI test workflow**: `npm test` (15 suites, 1,225+ checks in `tests/`) runs on every push/PR — deploys can no longer ship broken builds.
+- **CI test workflow**: `npm test` (17 suites, 1,400+ checks in `tests/`) runs on every push/PR — deploys can no longer ship broken builds.
 - README + CHANGELOG.
 
-### Fixed (playtest findings)
+#### Fixed (playtest findings)
 - Crash: corrupt non-string `researchQueue` entries killed every tick — import filter + runtime type guard in `_stepResearch`.
 - Degenerate: walls purchased at 0 HP so the soak mechanic never engaged — both purchase paths now grant full integrity.
 - Cosmetic: `importState(null/garbage)` threw instead of returning false.
