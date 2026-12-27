@@ -23,9 +23,19 @@ Plain HTML/CSS/JS Factorio-inspired incremental game wrapped for Web & Capacitor
 - **Factory Sub-Tabs & Hide/Show Hidden Controls:**
   - Sub-tabs (`All`, `Extraction`, `Smelting`, `Crafting`, `Power & Storage`) filter buildings; `[×]` / `Show hidden (N)` hides obsolete manuals, burners, stone furnaces, and AM1s.
 - **Handcraft, Total Raw & Shortcuts:**
-  - Instant queuing (`+1`, `+5`, `+25`, `Shift+click +25` = `+100`) without confirmation popups; hotkeys (`Space`, `[`/`]`, `1`–`5`, `Q/W/E/R/T`, `M`, `G`, `H`, `Shift+X`, `Shift+R`, `?`, `Esc`).
+  - Instant queuing (`+1`, `+5`, `+25`, `Shift+click +25` = `+100`) without confirmation popups; hotkeys (`Space`, `[`/`]`, `1`-`6`, `Q/W/E/R/T`, `M`, `G`, `H`, `Shift+X`, `Shift+R`, `?`, `Esc`).
 - **Ore Safety Net & Balanced Biters:**
   - `20%` deep-seam drill trickle + residual manual mining on `0`-ore patches; Radar prioritizes low patches (`< 3,000`) and unlocks Uranium finds after `Nuclear Power`; Biters prefer `Piercing Mag` (`24` dmg) over `Firearm Mag` (`12` dmg) with no repel evo penalty.
+- **Stalled-Building Power/Fuel Efficiency:**
+  - Buildings that would produce nothing this tick (full output chests or missing inputs / min-reserve block) no longer draw fuel, power or pollution: shared `_isBuildingStalled()` check gates `_stepPowerAndFuel` *and* `_stepProduction`. Machines also refuse to start a cycle unless the chest can fit the full batch.
+- **Space Age Expansion (`09` new techs, `17` new buildings, New `Space` tab):**
+  - **Space Platforms** (unlocked after first Rocket Silo launch): Space Platform Hub (5 MW clean platform grid), Asteroid Collectors (infinite asteroid chunks), Space Lab (chunks → Space Science, 1 pack / 5s at full load).
+  - **Vulcanus:** Big Mining Drill (`1.0/s` tungsten), Foundry (`2x` tungsten smelting), Metallurgic Science pack.
+  - **Fulgora:** Scrap Collector (`0.8/s` scrap), Recycler (`3 scrap -> 2 holmium plates`), Superconductors, Electromagnetic Science pack.
+  - **Gleba:** Yumako Harvester (`0.6/s`, no-decay bio-loop), Biochamber (`2 yumako -> 1 mash`), Agricultural Science pack.
+  - **Aquilo:** Lithium Extractor (`0.5/s`), Cryogenic Plant (`2 ore -> 1 lithium`), Fusion Reactor (`25,000 kW` clean, burns `lithium`), Cryogenic Science pack.
+  - **Shattered Planet/Promethium:** final tech unlocks `Promethium Mastery` infinite research (all 4 Space Age science packs, escalating cost, `+10% mining / +10% lab speed / +15% turret damage` per level).
+  - `Space` tab appears in the header once `rocketsLaunched >= 1`; new planets join the Radar find-pool as their techs are researched.
 
 ---
 
@@ -40,13 +50,146 @@ Plain HTML/CSS/JS Factorio-inspired incremental game wrapped for Web & Capacitor
 
 ---
 
-## 3. Space Age Expansion Roadmap (Next Phase)
+## 3. Bus System Implementation (New)
 
-1. **Space Platforms & Planetary Logistics:** Unlockable after first `Rocket Silo` launch (`rocketsLaunched >= 1`); automated Asteroid Collectors & Space Science platform generation.
-2. **Inner Planets (Clean, Minimalist Scope):**
-   - **Vulcanus:** Foundry (`+50%` productivity smelting), Tungsten Ore, Big Mining Drills, Metallurgic Science.
-   - **Fulgora:** Scrap Recycling -> Holmium / Superconductors, Electromagnetic Plant, Electromagnetic Science.
-   - **Gleba:** Biochamber & Agricultural Science (simple decay-free or gentle bio-loop adapted for idle play).
-3. **Outer Frontier & Victory:**
-   - **Aquilo:** Cryogenic Plant, Fusion Power, Cryogenic Science.
-   - **Shattered Planet / Promethium:** Endgame infinite research powered by all Space Age science packs.
+The Main Bus system is now fully integrated:
+
+- **Bus Lane Expansion:** Build `Bus Lane` buildings in the Logistics tab to add parallel lanes to the main bus (+15 items/s per lane). Each lane costs `20 Iron Plate + 15 Iron Gear` (scaling with lane count).
+- **Belt Tier Upgrades:** Research `Logistics 2` to unlock Fast Transport Belts (30/s per lane) and `Logistics 3` for Express Transport Belts (45/s per lane).
+- **Bus Telemetry:** The Logistics tab now shows:
+  - Current bus lane count and tier
+  - Total bus throughput (items/second)
+  - Utilization percentage with color-coded progress bar (green < 50%, amber 50-80%, red > 80%)
+- **Bus Allocation:** Resources can be assigned to specific bus channels to manage throughput. Each channel tracks its own utilization and highlights when saturated.
+
+---
+
+## 4. Belt Damage System (New)
+
+The belt damage system now provides proportional speed effects:
+
+- **Graduated Damage Levels (cumulative ratchet):** Damage is tracked on a 0-100 scale and **compounds across breaches** (v1 fix — the original one-shot gate made the upper tiers unreachable):
+  - 0-24% damage: full speed
+  - 25-49% damage: 75% speed (-25%)
+  - 50-99% damage: 50% speed (half production)
+  - 100% damage: Complete shutdown until repaired
+- **Biter Attacks:** Breaching waves deal `min(40, 12 + waveStrength×0.15)` damage (early hits ~13, late hits cap at 40); tier crossings log warnings (25% / 50% / destroyed)
+- **Visual Feedback:** The Defense tab shows belt integrity with:
+  - Color-coded progress bar (green > 50%, amber 25-50%, red < 25%)
+  - Integrity percentage display
+  - Repair button (costs 15 Iron Plate)
+- **Repair:** Full repair clears all damage and restores 100% belt speed
+
+---
+
+## 5. Multi-Stage Asteroid Mining (New)
+
+The Space Age expansion now includes multi-stage asteroid processing:
+
+- **Asteroid Crusher:** A new building that crushes asteroid chunks into Holmium Plate
+  - Cost: 20 Steel Plate, 10 Iron Gear, 5 Pipe
+  - Requires: Space Platform Hub
+  - Rate: 0.5 Holmium Plate per second at 100% efficiency
+  - Draws 100 kW, no pollution
+
+- **Alternative Processing Paths for Space Science:**
+  1. **Direct:** Asteroid Chunks → Space Science (faster, direct)
+  2. **Holmium Route:** Asteroid Chunks → Holmium Plate → (via recycler) → Space Science (alternative path)
+
+- **Integration with Fulgora:** The Holmium plates produced by crushers can feed into the recycler system for electromagnetic science
+
+---
+
+## 6. Artillery & Combat Expansion (New)
+
+- **Cannon Shells:** New ammo resource (crafted from 4 Steel Plate + 2 Coal; Assembler 2 producer unlocked via `Military 2` + `Automation 2`).
+- **Artillery Turret:** Long-range turret unlocked by `Military 2`. Each active turret fires at most 1 shell per biter wave for **+150 defense power**, need-gated so shells aren't wasted on waves lasers already handle. Consumption appears in the resource ledger.
+- **Defense Tab UI:** Artillery count (`active/owned`) plus a cannon-shell stock row (amber when stocked, red at 0), visible once `Military 2` is researched or artillery owned.
+- **Combat Bugfixes:** crushers no longer produce free output when starved of input; `busLane` active count now reads `state.busLanes`; `busUpgrade2` no longer appears a tech early.
+- **Save Compat:** old saves migrate `damageLevel` safely and re-sync the legacy `damaged` flag.
+
+---
+
+## 7. Fortifications, Scrubbers & Nests (New)
+
+Full defensive/offensive ecosystem layered on top of the combat loop:
+
+- **Walls:** `Stone Wall` (400 HP, `Military`) and `Steel Wall` (2000 HP, `Automation 2` + `Military 2`) soak wave damage.
+  - A standing wall converts an otherwise belt-damaging breach into wall wear (biters "battered against the fortification").
+  - Repelled waves also grind walls down (`waveStrength × 2`); breaches cost `× 5` extra.
+  - Milestone-only logging (first <50% integrity, breach at 0). Repair: full restore for 50 Steel Plate (`Repair Walls` button in the new Fortifications block).
+- **Pollution Scrubbers:** Logistics building (`Electronics`, 90 kW) filters 120 pollution/min each while powered. Effective pollution drives evolution and wave progress; the Defense wave line shows `· Scrubbed X.X/m`.
+- **Biter Nests:** `state.nests` (starts at 2, cap 12). Waves scale +12% strength per nest; nests regrow at each 0.1 evolution threshold. Artillery grinds them: 3 turret-repels = 1 nest destroyed.
+- **UI:** Fortifications block (wall-integrity bar with green/amber/red states, nest counter, repair button), all fields null-guarded; 104 element IDs cross-verified.
+- **Verified:** 70/70 sim wall tests, 39/39 DOM wall tests, 60/60 + 40/40 regression suites.
+
+---
+
+## 8. UI Hardening (New)
+
+- All element IDs cross-verified between `index.html` and `ui.js` (zero dangling references).
+- Logistics bus section fully null-guarded with sensible defaults; utilization bar color class now clears correctly when load drops.
+- Top-bar belt indicator shows live integrity (`[BELTS 75% — Repair 15 Iron]`) whenever damage exists.
+
+---
+
+## 3. Space Age Expansion (Implemented)
+
+The roadmap above is now built (see Section 1). Notes & deviations from the original sketch:
+
+- **Foundry** is a `2x` tungsten smelter, not a general `+50% productivity` booster (a per-machine output multiplier would need fractional-output accounting; the recipe bakes the acceleration instead).
+- **Platform "space" mechanics** are abstracted as regular buildings (`Space` tab) rather than a spatial hub/surface — gravity and orbital logistics are intentionally out of scope.
+- **Fusion Power** reuses the nuclear power-path (buffer → `_consumeFuelBuffer` → `kwProduced`), just with `lithium` as the fuel and a 5-stage-ish unlock chain gated behind Aquilo.
+- **Radar** now also scans Vulcanus/Fulgora/Gleba/Aquilo deposits as their techs are researched (`st.tech.<planet>` gates the find-list).
+- **Planets are gated by techs**, not by travel; there is no planet-switching UI — build what your research unlocks.
+
+### Open / future work (not yet done)
+
+*None currently – all roadmap items implemented. See the v2 roadmap below.*
+
+---
+
+## 9. Version Plan
+
+### Current version (v1) — HARDENING PASS ✅ COMPLETE
+Full quality audit finished. Fixes applied:
+- **Sim:** 12 bug fixes — electric smelters smelted free during brownouts (wrong saturation source); idle/blackout pollution still drove evolution; bus-utilization telemetry permanently 0 (`.total` bug); `_updateTelemetry` clobbered bus fields; corrupted-save NaN poisoning (resources, queue entries with free production, research tokens); `addResource(NaN)` guard; solar role missing rate output; busLane count/affordability off-by-ones
+- **Belt damage redesigned:** cumulative ratchet (`min(40, 12 + ws×0.15)` per breach) — all documented tiers now reachable; was one-shot capped at 75
+- **Sim:** dead code removed (duplicate green-sci defs, `upgradeBeltTier`, vestigial `beltStats`, 5 unused config constants)
+- **UI:** hidden tabs no longer rebuilt per sync (1.35× faster); bus lane button counts + scaled costs; 2 missing CSS classes; 6 stale placeholders; corrupt-data null-guards
+- **Verified:** sim_smoke 56/56 · sim_smoke_walls 66/66 · sim_audit 115/115 · dom_test 40/40 · wall_test 39/39 · edge_test 99/99 — all pass
+
+### v2 tuning backlog (from audit balance report — judgment calls, not yet applied)
+- Wall repair cost: flat 50 steel dominates at scale → scale with capacity or missing HP
+- Full-scrub immunity: scrubbing to zero pollution stops waves entirely (bootstrap gate limits exploit) → consider capped scrubbing (~90%) or nest-driven minimum pressure
+- Artillery: divide shell need by `powerSat`; consider idle-power discount (300 kW tax below evo ~0.3)
+- Belt damage slows crafters/research/pollution but not drills — inconsistent
+- `miningProdMult` applies to infinite sources (oil/asteroids) — thematically off
+
+### Next version (v2) — long-term loop
+
+#### Batch 1 ✅ COMPLETE (Achievements, Prestige, Offline)
+- **15 Achievements** (`ACHIEVEMENT_DEFS`): first_plate → to_the_stars → ascension, unlocked via `st.stats` counters (plates produced, waves repelled/breached, nests destroyed, repairs, techs completed). Header button `🏆 N/M`, achievements modal with stats panel, hotkey `A`.
+- **Prestige ("New Escape Pod")**: after 1+ rocket, reset the factory for permanent points (`techsCompleted + rockets×5`), each worth +10% production (drills/oil/crafters/research/backpressure/tooltips all scaled). Achievements + prestige survive the reset. Space-tab panel with confirm modal.
+- **Offline progress**: `applyOfflineProgress()` on boot — 8h cap, 50% rate, positive net rates only, clamped at storage caps, double-call safe. **"While you were away" modal** lists gains. Key fix: net rates are snapshotted into `state.lastRates` ~1×/sec (persisted through saves) so a *fresh boot* can compute gains — runtime telemetry is empty at boot; v1 saves without a snapshot fall back to the legacy `simulateOffline` catch-up (XOR, never double-credited).
+- **Verified:** v2_sim 140/140 · v2_ui 84/84 · v2_offline_boot 12/12 · all v1 suites still green (56+66+118+40+39+99 + ID cross-check)
+
+#### Batch 2 ✅ COMPLETE (Requesters, Fluids, Balance Pass)
+- **Requester Stations** (Logistics, `logistics` tech, 45 kW, 0.5/s, zero pollution): click ⚙ on an owned row → config modal (resource picker + target). Auto-produces the assigned item until target reached; clamped to storage cap and target headroom; prestige multiplies output only; idles with **zero power draw** at target; statuses `met`/`no config`/`full`/`no input`.
+- **Storage Tank** (Factory/Power tab, `oilProcessing` tech): +5,000 crude-oil cap. **Overflow telemetry**: `tel.oilOverflow` at ≥95% cap + once-per-60s warning log; ledger row shows amber `⚠`.
+- **Balance pass applied** (all 5 v1 audit items): wall repair scales with capacity (`max(10, 50×cap/2000)` steel, dynamic UI label) · scrubbing capped at 90% of raw pollution (wave immunity eliminated — a 12k-tick test proves the 10% leak still triggers waves) · artillery need-gate divides by power-sat + no idle nest grinding · belt damage now slows drills/oil too · mining multiplier no longer buffs infinite sources (oil/asteroids).
+- **Verified:** batch2_sim 138/138 · batch2_ui 79/79 · all prior suites green after reconciliation (56+68+121+146+12+84+40+39+99 + ID cross-check)
+
+#### Batch 3 ✅ COMPLETE (Rail network, playtesting, CI)
+- **Rail network**: Train Depots enable rail lines — assign an ore for **+50% drill yield**, throttled by line throughput (10/s base + 5/s per assigned train, shared per-ore budget across drill types). Unassigned trains keep the +25% global bonus. Saturation warnings, EMA-smoothed utilization, `rail cap` status, import sanitization (trains clamped to owned count).
+- **Rail UI**: Logistics network panel (utilization bars, −/+ train allocation, add-line modal with discovered-ore picker, remove confirm), assigned/unassigned train split display.
+- **Playtester bot** (`tests/playtest_bot.js`, `npm run test:playtest`): heuristic AI player, 6 scenarios (300k-tick progression, 2 prestige cycles — cycle 2 was 5.48× faster — save/load soak with zero drift over 60 cycles, corrupt-save injection, AFK/offline drift). All 11 systems exercised. Findings drove 3 fixes below.
+- **Playtest fixes**:
+  1. **[crash]** Corrupt non-string `researchQueue` entries crashed every tick — importState now filters non-strings; `_stepResearch` has a runtime type guard (dequeue-and-continue).
+  2. **[degenerate]** Walls were purchased at 0 HP ("breached" status; soak never engaged — playtest proof: 12k capacity absorbed nothing). Both purchase paths now grant full integrity via `_grantWallIntegrity`. Verified: RUN F re-run shows `wallHPAfterBuild: 1600`, `soakViolations: []`, 13 repels + 7 breaches soaked before walls fell.
+  3. **[cosmetic]** `importState(null/garbage)` threw — now returns false with state untouched.
+- **Rail hardening**: `_railLinesSafe()` accessor — all 7 rail readers/writers survive non-array `state.railLines` (hostile-state test + full def sweep).
+- **Test infrastructure**: all 15 suites moved into `tests/` (1,225+ checks), `npm test` runner, **CI now runs tests on every push/PR** (`.github/workflows/test.yml`) — broken builds can no longer reach Firebase deploy or APK release. README/CHANGELOG created.
+- **Known pacing note** (bot finding, not fixed): `steelProcessing` research gap ~66k–87k ticks mid-game (red-science pack-starved pre-electronics); self-resolves, tune if it feels bad in play.
+
+---
