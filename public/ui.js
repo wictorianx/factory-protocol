@@ -65,6 +65,42 @@
     'Burner Drill', 'Stone Furnace', 'Steel Furnace', 'Electric Furnace',
     'Electric Drill', 'Chemical Plant', 'Centrifuge'
   ]);
+  const RESOURCE_ICONS = {
+    ironOre: '⛏', copperOre: '⛏', coal: '◆', stone: '◆', crudeOil: '🛢',
+    uraniumOre: '☢', ironPlate: '▰', copperPlate: '▰', stoneBrick: '▦',
+    steelPlate: '▰', ironGear: '⚙', copperCable: '〰', pipe: '◉',
+    greenCircuit: '▣', plasticBar: '▤', sulfur: '🟡', battery: '🔋',
+    redCircuit: '▣', engineUnit: '⚙', blueCircuit: '▣', lds: '▤',
+    uraniumFuelCell: '☢', cannonShell: '💣', firearmMag: '▪',
+    piercingMag: '▪', redScience: '🧪', greenScience: '🧪',
+    blueScience: '🧪', purpleScience: '🧪', yellowScience: '🧪',
+    spaceScience: '🧪', asteroidChunk: '☄', tungstenOre: '⛏',
+    tungstenPlate: '▰', scrap: '▦', holmiumPlate: '▰',
+    superconductor: '〰', yumako: '🍈', yumakoMash: '🧪',
+    lithiumOre: '⛏', lithium: '🔋', metallurgicScience: '🧪',
+    electromagneticScience: '🧪', agriculturalScience: '🧪',
+    cryogenicScience: '🧪'
+  };
+  const ROLE_ICONS = {
+    drill: '⛏', edrill: '⛏', smelter: '🔥', crafter: '⚙',
+    power: '⚡', solar: '☀', nuclear: '☢', fusion: '⚡',
+    accumulator: '🔋', storage: '▣', oil: '🛢', lab: '🔬',
+    crusher: '◈', radar: '◉', scrubber: '♻', requester: '📥',
+    train: '🚂', depot: '🚉', busLane: '⇢', beltUpgrade: '⇢',
+    beltUpgrade2: '⇢', turret: '⌖', laser: '⌖', artillery: '✹',
+    wall: '▦'
+  };
+  const BUILDING_CAT_LABELS = {
+    extract: 'Mining & Extraction',
+    smelt: 'Smelting',
+    craft: 'Crafting',
+    power: 'Power & Storage',
+    platform: 'Platform & Support',
+    vulcanus: 'Vulcanus',
+    fulgora: 'Fulgora',
+    gleba: 'Gleba',
+    aquilo: 'Aquilo'
+  };
 
   class FactoryUI {
     constructor(sim, callbacks) {
@@ -75,7 +111,9 @@
       this.activeTab = 'factory';
       this.factorySubTab = 'all';
       this.showHidden = false;
+      this.showBuildingIcons = false;
       this.buyMultiplier = 1;
+      this.collapsedBuildingSections = new Set();
       this._lastLogVersion = -1;
       this._lastQueueKey = '';
       this._activeTooltipTarget = null;
@@ -154,7 +192,7 @@
         'prestige-section', 'prestige-points', 'prestige-mult', 'prestige-avail',
         'prestige-count-row', 'prestige-count', 'btn-prestige',
         'manual-grid', 'factory-controls-bar', 'chk-smart-craft', 'show-hidden-wrap',
-        'chk-show-hidden', 'hidden-count', 'qty-bar', 'btn-global-reserve', 'buildings-divider',
+        'chk-show-hidden', 'hidden-count', 'qty-bar', 'btn-global-reserve', 'btn-alt-mode', 'buildings-divider',
         'factory-subtabs', 'buildings-grid', 'pocket-craft-grid',
         'active-tech-name', 'active-tech-stalled', 'btn-cancel-research', 'active-tech-progress', 'active-tech-bar',
         'research-queue-bar', 'research-queue-list', 'tech-grid',
@@ -260,6 +298,10 @@
         if (!btn) return;
         const raw = btn.dataset.qty;
         this.setBuyMultiplier(raw === 'max' ? 'max' : Number(raw));
+      });
+      this._el['btn-alt-mode'].addEventListener('click', () => {
+        this.showBuildingIcons = !this.showBuildingIcons;
+        this.render();
       });
 
       // Queue, Research & Log controls
@@ -430,7 +472,7 @@
       this._renderAchievementsButton();
       this._renderTabs(unlocks);
       this._renderLeftSidebar(st, tel, unlocks);
-      this._renderSharedControls(unlocks);
+      this._renderSharedControls(st, unlocks);
 
       // Render active tab (plus always keep factory controls synced).
       // Inactive tabs are only re-rendered by switchTab(): rebuilding all six
@@ -662,21 +704,29 @@
       }
     }
 
-    _renderSharedControls(unlocks) {
+    _renderSharedControls(st, unlocks) {
       this._setHidden(this._el['qty-bar'], !unlocks.showQtyBar);
       this._setText(this._el['btn-global-reserve'], `Default reserve: ${this.sim.state.globalMinReserve || 0}`);
+      const allBuildingTabs = ['factory', 'logistics', 'defense', 'space'];
+      const hiddenBuildingCount = allBuildingTabs
+        .flatMap(tab => this.sim.getUnlockedBuildings(tab))
+        .filter(({ key }) => !!(st.hiddenBuildings && st.hiddenBuildings[key])).length;
+      const hiddenManualCount = this.sim.getManualActions()
+        .filter(({ id }) => !!(st.hiddenActions && st.hiddenActions[id])).length;
+      const totalHidden = hiddenBuildingCount + hiddenManualCount;
+      if (totalHidden === 0) this.showHidden = false;
+      this._setHidden(this._el['show-hidden-wrap'], totalHidden === 0);
+      this._setText(this._el['hidden-count'], totalHidden);
+      if (this._el['chk-show-hidden'].checked !== this.showHidden) {
+        this._el['chk-show-hidden'].checked = this.showHidden;
+      }
+      this._setText(this._el['btn-alt-mode'], `Alt mode: ${this.showBuildingIcons ? 'On' : 'Off'}`);
+      this._el['btn-alt-mode'].setAttribute('aria-pressed', this.showBuildingIcons ? 'true' : 'false');
     }
 
     _renderFactoryTab(st, unlocks) {
       const allManuals = this.sim.getManualActions();
       const allUnlockedBlds = this.sim.getUnlockedBuildings('factory');
-
-      const hiddenManualCount = allManuals.filter(m => !!st.hiddenActions[m.id]).length;
-      const hiddenBldCount = allUnlockedBlds.filter(({ key }) => !!st.hiddenBuildings[key]).length;
-      const totalHidden = hiddenManualCount + hiddenBldCount;
-      if (totalHidden === 0 && this.showHidden) {
-        this.showHidden = false;
-      }
 
       // Manual actions
       const manuals = allManuals
@@ -732,18 +782,13 @@
       if (this._el['chk-smart-craft'].checked !== !!st.smartCraftOnBuild) {
         this._el['chk-smart-craft'].checked = !!st.smartCraftOnBuild;
       }
-      this._setHidden(this._el['show-hidden-wrap'], totalHidden === 0);
-      this._setText(this._el['hidden-count'], totalHidden);
-      if (this._el['chk-show-hidden'].checked !== this.showHidden) {
-        this._el['chk-show-hidden'].checked = this.showHidden;
-      }
       // Factory sub-tabs & buildings
       this._setHidden(this._el['buildings-divider'], allUnlockedBlds.length === 0);
       this._setHidden(this._el['factory-subtabs'], allUnlockedBlds.length < 4);
 
-      const visibleBlds = allUnlockedBlds.filter(({ key, def }) => {
+      const visibleBlds = allUnlockedBlds.filter(({ def }) => {
         if (this.factorySubTab !== 'all' && def.cat !== this.factorySubTab) return false;
-        return this.showHidden || !st.hiddenBuildings[key];
+        return true;
       });
       this._renderBuildingGrid(this._el['buildings-grid'], this._cache.buildings, visibleBlds, true, true, this._cache.buildingHeaders);
 
@@ -809,6 +854,66 @@
       }
       this._familyParseCache.set(name, info);
       return info;
+    }
+
+    _getBuildingSection(item) {
+      const { key, def, fam } = item;
+      if (fam) {
+        return { key: `family:${fam.family}`, label: fam.family };
+      }
+
+      if (def.tab === 'factory' && (
+        def.role === 'oil' ||
+        key === 'storageTank' ||
+        /oil|fluid|pumpjack/i.test(def.name)
+      )) {
+        return { key: 'general:oil-fluids', label: 'Oil & Fluids' };
+      }
+      if (def.tab === 'factory' && ['power', 'solar', 'nuclear', 'fusion'].includes(def.role)) {
+        return { key: 'general:power-generation', label: 'Power Generation' };
+      }
+      if (def.tab === 'factory' && ['storage', 'accumulator'].includes(def.role)) {
+        return { key: 'general:power-storage', label: 'Power & Storage' };
+      }
+      if (def.tab === 'logistics') {
+        const transportRoles = ['train', 'depot', 'busLane', 'beltUpgrade', 'beltUpgrade2'];
+        const label = transportRoles.includes(def.role) ? 'Logistics & Transport' : 'Factory Support';
+        return { key: `general:${label.toLowerCase().replace(/[^a-z]+/g, '-')}`, label };
+      }
+      if (def.tab === 'defense') {
+        return { key: 'general:defense', label: 'Defense & Fortifications' };
+      }
+
+      const label = BUILDING_CAT_LABELS[def.cat] || 'Other Buildings';
+      return { key: `general:${(def.cat || 'other').toLowerCase()}`, label };
+    }
+
+    _getBuildingIcon(item) {
+      const { RESOURCE_DEFS } = this.simApi;
+      const outputKey = item.def.ore ||
+        (item.rates && item.rates.outputs && item.rates.outputs[0] && item.rates.outputs[0].key) ||
+        item.def.recipe;
+      if (outputKey && RESOURCE_ICONS[outputKey]) return RESOURCE_ICONS[outputKey];
+      return ROLE_ICONS[item.def.role] || (RESOURCE_DEFS[outputKey] ? '◆' : '⚙');
+    }
+
+    _toggleBuildingSection(container, sectionKey) {
+      const stateKey = `${container.id || 'building-grid'}:${sectionKey}`;
+      if (this.collapsedBuildingSections.has(stateKey)) {
+        this.collapsedBuildingSections.delete(stateKey);
+      } else {
+        this.collapsedBuildingSections.add(stateKey);
+      }
+      this.render();
+    }
+
+    _toggleBuildingSectionHidden(items) {
+      const hide = items.some(item => !item.isHidden);
+      this._act(() => {
+        for (const item of items) {
+          if (item.isHidden !== hide) this.sim.toggleHideBuilding(item.key);
+        }
+      });
     }
 
     /**
@@ -913,41 +1018,51 @@
         // v2 batch 6: family parse (memoized) + the row title. Grouped rows
         // get the product as title below; non-family rows keep the full name.
         const fam = (def && typeof def.name === 'string') ? this._parseBuildingFamily(def.name) : null;
-        return { key, def, fam, title: def.name, count, displayCount, cost, mult, smart, active, status, rates, isHidden };
+        const item = {
+          key, def, fam, title: fam ? fam.product : def.name,
+          count, displayCount, cost, mult, smart, active, status, rates, isHidden
+        };
+        item.icon = this._getBuildingIcon(item);
+        item.section = this._getBuildingSection(item);
+        return item;
       });
 
-      // v2 batch 6: interleave a section header before each contiguous run of
-      // one machine family. The row order is NEVER changed — headers are
-      // extra items inserted above runs, so getUnlockedBuildings order
-      // (hotkeys, discovery flow, unlock order) is preserved exactly.
-      //
-      // Only grouped runs get headers. A header above one row can make the
-      // unrelated row beside it in the two-column grid look like a member of
-      // that family, especially when a newly unlocked building grows the grid.
-      const famOf = items.map(it => it.fam);
-      const gridItems = [];
-      const runOccurrence = new Map();
-      let i = 0;
-      while (i < items.length) {
-        const fam = famOf[i];
-        if (!fam) { gridItems.push(items[i]); i++; continue; }
-        let j = i;
-        while (j < items.length && famOf[j] && famOf[j].family === fam.family) j++;
-        const runLen = j - i;
-        if (runLen >= 2) {
-          const occ = runOccurrence.get(fam.family) || 0;
-          runOccurrence.set(fam.family, occ + 1);
-          gridItems.push({
-            key: `hdr:${fam.family}::${occ}`,
-            isHeader: true,
-            family: fam.family,
-            count: runLen,
-            hint: this._getFamilySpeedHint(fam.family)
-          });
-          for (let k = i; k < j; k++) items[k].title = items[k].fam.product;
+      // Group related machines even when definitions are interleaved. Sections
+      // follow the first unlocked member; row order within each section stays
+      // stable so unlock and discovery order remains predictable.
+      const sections = new Map();
+      for (const item of items) {
+        let section = sections.get(item.section.key);
+        if (!section) {
+          section = { ...item.section, items: [] };
+          sections.set(item.section.key, section);
         }
-        for (let k = i; k < j; k++) gridItems.push(items[k]);
-        i = j;
+        section.items.push(item);
+      }
+
+      const gridItems = [];
+      const gridId = container.id || 'building-grid';
+      for (const section of sections.values()) {
+        const visibleItems = section.items.filter(item => this.showHidden || !item.isHidden);
+        if (visibleItems.length === 0) continue;
+        const collapsed = this.collapsedBuildingSections.has(`${gridId}:${section.key}`);
+        const first = section.items[0];
+        gridItems.push({
+          key: `hdr:${section.key}`,
+          isHeader: true,
+          sectionKey: section.key,
+          sectionItems: section.items,
+          label: section.label,
+          icon: first.icon,
+          count: visibleItems.length,
+          hiddenCount: section.items.filter(item => item.isHidden).length,
+          allHidden: section.items.every(item => item.isHidden),
+          collapsed,
+          hint: first.fam ? this._getFamilySpeedHint(first.fam.family) : null
+        });
+        if (!collapsed) {
+          gridItems.push(...visibleItems);
+        }
       }
 
       this._reconcileGroupedList(
@@ -957,16 +1072,32 @@
         gridItems,
         (item) => {
           if (item.isHeader) {
-            // batch 6: small-caps muted section label + right-aligned meta
-            // (run count "×N" and optional uniform tier hint, e.g. "0.75×").
             const el = document.createElement('div');
             el.className = 'fp-bld-header';
+            const toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.className = 'fp-bld-header-toggle';
+            toggleBtn.addEventListener('click', () => this._toggleBuildingSection(container, item.sectionKey));
+            const caretEl = document.createElement('span');
+            caretEl.className = 'fp-bld-header-caret';
+            const iconEl = document.createElement('span');
+            iconEl.className = 'fp-bld-icon fp-bld-header-icon hidden';
+            iconEl.setAttribute('aria-hidden', 'true');
             const labelEl = document.createElement('span');
             labelEl.className = 'fp-bld-header-label';
             const metaEl = document.createElement('span');
             metaEl.className = 'fp-bld-header-meta kg-mono';
-            el.append(labelEl, metaEl);
-            return { el, labelEl, metaEl };
+            toggleBtn.append(caretEl, iconEl, labelEl, metaEl);
+            const hideBtn = document.createElement('button');
+            hideBtn.type = 'button';
+            hideBtn.className = 'kg-link fp-hide-btn fp-bld-header-hide';
+            const entry = { el, toggleBtn, caretEl, iconEl, labelEl, metaEl, hideBtn, sectionItems: item.sectionItems };
+            hideBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              this._toggleBuildingSectionHidden(entry.sectionItems);
+            });
+            el.append(toggleBtn, hideBtn);
+            return entry;
           }
 
           // Outer row wrapper
@@ -985,6 +1116,9 @@
 
           const leftEl = document.createElement('span');
           leftEl.className = 'fp-bld-left';
+          const iconEl = document.createElement('span');
+          iconEl.className = 'fp-bld-icon hidden';
+          iconEl.setAttribute('aria-hidden', 'true');
           const nameEl = document.createElement('span');
           nameEl.className = 'fp-bld-name';
           const smartMark = document.createElement('span');
@@ -993,7 +1127,7 @@
           smartMark.textContent = ' *';
           const rateEl = document.createElement('span');
           rateEl.className = 'fp-dim-sub kg-mono fp-no-shrink';
-          leftEl.append(nameEl, smartMark, rateEl);
+          leftEl.append(iconEl, nameEl, smartMark, rateEl);
 
           const countEl = document.createElement('span');
           countEl.className = 'kg-mono text-muted fp-no-shrink';
@@ -1089,24 +1223,33 @@
 
           row.append(btn, slider, cfgBtn, hideBtn);
 
-          return { el: row, btn, nameEl, smartMark, rateEl, countEl, slider, sliderFill, sliderLabel, cfgBtn, cfgEl, hideBtn };
+          return { el: row, btn, iconEl, nameEl, smartMark, rateEl, countEl, slider, sliderFill, sliderLabel, cfgBtn, cfgEl, hideBtn };
         },
         (entry, item) => {
           if (item.isHeader) {
-            // batch 6: header meta = run count (only when > 1 — a lone "×1"
-            // is noise) + the uniform tier hint when derivable. Empty string
-            // when neither applies; never leaks undefined/null text.
-            this._setText(entry.labelEl, item.family);
+            entry.sectionItems = item.sectionItems;
+            this._setText(entry.labelEl, item.label);
+            this._setText(entry.caretEl, item.collapsed ? '▸' : '▾');
+            this._setText(entry.iconEl, item.icon);
+            this._setHidden(entry.iconEl, !this.showBuildingIcons);
+            entry.toggleBtn.setAttribute('aria-expanded', item.collapsed ? 'false' : 'true');
             const meta = [];
-            if (item.count >= 2) meta.push(`×${item.count}`);
+            meta.push(`${item.count} ${item.count === 1 ? 'item' : 'items'}`);
+            if (item.hiddenCount > 0) meta.push(`${item.hiddenCount} hidden`);
             if (item.hint) meta.push(item.hint);
             this._setText(entry.metaEl, meta.join(' · '));
+            this._setHidden(entry.hideBtn, !allowHide);
+            this._setText(entry.hideBtn, item.allHidden ? '+' : '×');
+            entry.hideBtn.title = item.allHidden ? 'Show section' : 'Hide section';
+            entry.hideBtn.setAttribute('aria-label', entry.hideBtn.title);
             return;
           }
 
           // batch 6: grouped rows show the product ("Iron Gear") — the
           // machine family lives in the section header above. Non-family
           // rows keep the full name (item.title defaults to def.name).
+          this._setText(entry.iconEl, item.icon);
+          this._setHidden(entry.iconEl, !this.showBuildingIcons);
           this._setText(entry.nameEl, item.title);
           this._setHidden(entry.smartMark, !item.smart.usedSmart);
           this._setText(entry.countEl, `(${item.displayCount})`);
@@ -1518,7 +1661,7 @@
       this._renderRailSection(st);
 
       const unlockedLogistics = this.sim.getUnlockedBuildings('logistics');
-      this._renderBuildingGrid(this._el['logistics-grid'], this._cache.logistics, unlockedLogistics, true, false, this._cache.logisticsHeaders);
+      this._renderBuildingGrid(this._el['logistics-grid'], this._cache.logistics, unlockedLogistics, true, true, this._cache.logisticsHeaders);
     }
 
     // -----------------------------------------------------------------------
@@ -2067,7 +2210,7 @@
       }
 
       const unlockedDefense = this.sim.getUnlockedBuildings('defense');
-      this._renderBuildingGrid(this._el['defense-grid'], this._cache.defense, unlockedDefense, true, false, this._cache.defenseHeaders);
+      this._renderBuildingGrid(this._el['defense-grid'], this._cache.defense, unlockedDefense, true, true, this._cache.defenseHeaders);
     }
 
     _renderSpaceTab(st) {
@@ -2081,7 +2224,7 @@
       this._renderPrestige(st);
 
       const unlockedSpace = this.sim.getUnlockedBuildings('space');
-      this._renderBuildingGrid(this._el['space-grid'], this._cache.space, unlockedSpace, true, false, this._cache.spaceHeaders);
+      this._renderBuildingGrid(this._el['space-grid'], this._cache.space, unlockedSpace, true, true, this._cache.spaceHeaders);
     }
 
     // -----------------------------------------------------------------------

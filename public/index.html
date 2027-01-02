@@ -93,6 +93,11 @@
       </nav>
 
       <div class="fp-global-controls">
+        <label id="show-hidden-wrap" class="fp-check-label hidden">
+          <input type="checkbox" id="chk-show-hidden" />
+          <span>Show hidden (<span id="hidden-count">0</span>)</span>
+        </label>
+        <button type="button" id="btn-alt-mode" class="kg-link fp-alt-mode" aria-pressed="false" title="Toggle building output icons (Alt mode)">Alt mode: Off</button>
         <div id="qty-bar" class="fp-qty-bar kg-mono hidden" aria-label="Building purchase quantity">
           <span class="text-muted">Buy:</span>
           <button type="button" data-qty="1" class="kg-link kg-link-active">1x</button>
@@ -118,10 +123,6 @@
             <label class="fp-check-label">
               <input type="checkbox" id="chk-smart-craft" />
               <span>Auto-queue missing gears/cables on build</span>
-            </label>
-            <label id="show-hidden-wrap" class="fp-check-label hidden">
-              <input type="checkbox" id="chk-show-hidden" />
-              <span>Show hidden (<span id="hidden-count">0</span>)</span>
             </label>
           </div>
         </div>
