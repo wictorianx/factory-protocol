@@ -133,7 +133,11 @@ body {
 
 @media (max-width: 1080px) {
   .fp-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fp-layout > .kg-panel {
+    min-width: 0;
   }
 }
 
@@ -320,7 +324,7 @@ body {
 
 @media (max-width: 640px) {
   .fp-btn-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -445,6 +449,7 @@ body {
   display: flex;
   align-items: stretch;
   gap: 4px;
+  min-width: 0;
   height: 34px;
   min-height: 34px;
   max-height: 34px;

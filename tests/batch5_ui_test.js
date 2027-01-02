@@ -26,6 +26,7 @@
 const fs = require('fs');
 const path = require('path');
 const hmp = require('../node_modules/node-html-parser');
+const CSS_PATH = path.join(__dirname, '../public/styles.css');
 
 // ---- Patch a node-html-parser element with the few DOM APIs ui.js/main.js use ----
 function patchEl(el) {
@@ -579,6 +580,23 @@ console.log('\n--- Phase 5: sparkline sampler + canvas ---');
 
 ui.clearGraphHistory();
 check('clearGraphHistory empties buffer', ui._graphSamples.length === 0 && ui._graphRenderCount === 0);
+
+// The single-column mobile grid must be allowed to shrink below its children's
+// intrinsic width (the factory controls and graph row otherwise widen panels).
+{
+  const css = fs.readFileSync(CSS_PATH, 'utf8');
+  const mobileLayout = css.match(/@media\s*\(max-width:\s*1080px\)\s*\{[^}]*\.fp-layout\s*\{[^}]*\}[^}]*\}/);
+  check('mobile layout uses a shrinkable grid track and panels',
+    !!mobileLayout &&
+    /grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(mobileLayout[0]) &&
+    /\.fp-layout\s*>\s*\.kg-panel\s*\{\s*min-width:\s*0;/.test(mobileLayout[0]));
+  const mobileButtons = css.match(/@media\s*\(max-width:\s*640px\)\s*\{[^}]*\.fp-btn-grid\s*\{[^}]*\}/);
+  const buildingRows = css.match(/\.fp-manual-row,\s*\.fp-bld-row\s*\{[^}]*\}/);
+  check('mobile building grid and slider rows can shrink without horizontal overflow',
+    !!mobileButtons &&
+    /grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(mobileButtons[0]) &&
+    !!buildingRows && /min-width:\s*0/.test(buildingRows[0]));
+}
 
 // Sampler cadence: 1 sample per 10 renders, finite values, st.evolution fallback
 {
