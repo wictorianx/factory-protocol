@@ -5,15 +5,16 @@
 //   0. Family-name parser vs EVERY real BUILDING_DEFS name (hardcoded fact
 //      table + exhaustive unclassified-name sweep) + memoization + speed hints.
 //   1. Fresh-save render (empty grids, no headers, clean on all 6 tabs).
-//   2. Single-member-header rule (early game: lone family suppressed at <= 6
-//      rows; header appears once the family gains a second member).
+//   2. Family headers appear only for adjacent runs of 2+ rows; singleton
+//      rows keep their full names so a neighboring grid item is never
+//      misrepresented as part of that family.
 //   3. Full-unlock factory grid: headers at contiguous run starts with correct
 //      labels/counts, product short titles, NO reordering (positional
 //      identity vs a test-local oracle), tooltips/aria keep full names,
 //      false-positive exclusions ("Nuclear Reactor (40 MW)").
 //   4. Sub-tab filtered renders (Extraction/Smelting/Crafting/Power).
-//   5. Defense / Logistics / Space tabs (single-member headers on > 6-row
-//      tabs, multi-run families, end-of-grid runs).
+//   5. Defense / Logistics / Space tabs (singleton rows, multi-run families,
+//      end-of-grid runs).
 //   6. Zero-layout-shift invariant: fixed 34px rows pinned in CSS + zero
 //      reconcile churn (identical DOM node sequence) across a status change
 //      WITHIN a family group.
@@ -236,9 +237,6 @@ function oracleSpeedHint(family) {
 // Expected interleaved grid items for a visible [{ key, def }] list.
 function oracleGridItems(visibleBlds) {
   const famOf = visibleBlds.map(({ def }) => oracleParseFamily(def && def.name));
-  const totals = new Map();
-  for (const f of famOf) if (f) totals.set(f.family, (totals.get(f.family) || 0) + 1);
-  const rowCount = visibleBlds.length;
   const out = [];
   const occ = new Map();
   let i = 0;
@@ -252,8 +250,7 @@ function oracleGridItems(visibleBlds) {
     let j = i;
     while (j < visibleBlds.length && famOf[j] && famOf[j].family === f.family) j++;
     const runLen = j - i;
-    const suppress = runLen === 1 && totals.get(f.family) === 1 && rowCount <= 6;
-    if (!suppress) {
+    if (runLen >= 2) {
       const o = occ.get(f.family) || 0;
       occ.set(f.family, o + 1);
       const hint = oracleSpeedHint(f.family);
@@ -266,7 +263,7 @@ function oracleGridItems(visibleBlds) {
       out.push({
         isHeader: false,
         key: visibleBlds[k].key,
-        title: suppress ? visibleBlds[k].def.name : famOf[k].product
+        title: runLen >= 2 ? famOf[k].product : visibleBlds[k].def.name
       });
     }
     i = j;
@@ -309,8 +306,8 @@ function assertGridMatchesOracle(checkFn, label, grid, rowCache, headerCache, vi
 // contiguous rows after it whose building shares the header's family (a run
 // is usually followed by rows of OTHER families/non-family buildings, so the
 // count is family-scoped, not "rows until a non-row"). Run length = the "×N"
-// meta; single-member headers carry no ×N and must have exactly one family
-// row above the next separator.
+// meta; each header therefore has at least two family rows above the next
+// separator.
 function checkHeaderRunLengths(checkFn, label, gridEl, rowCache, headerCache) {
   const keyOfEl = new Map();
   for (const [key, entry] of rowCache.entries()) keyOfEl.set(entry.el, key);
@@ -530,14 +527,13 @@ let hits = collectGarbage(doc);
 check('A: no NaN/undefined garbage (fresh, all tabs)', hits.length === 0, hits.slice(0, 5).join(' | '));
 
 // =========================================================================
-// PHASE 2 — single-member-header rule (early game)
+// PHASE 2 — singleton rows stay ungrouped (early game)
 // =========================================================================
-// Rule: a 1-member run gets NO header when the family appears exactly once
-// in the grid AND the grid shows <= 6 rows. Larger grids keep the header.
+// Rule: only a contiguous run with at least two family members gets a header.
 // Scenario uses the two burner drills: they are adjacent in BUILDING_DEFS
 // order and share the `ironPlate >= 1` unlock gate (discovered.copperPlate
 // would drag burnerCopperDrill in between and split the run — avoided).
-console.log('\n--- Phase 2: single-member-header rule ---');
+console.log('\n--- Phase 2: singleton rows stay ungrouped ---');
 ui.switchTab('factory');
 st.discovered.ironPlate = true;   // unlocks Stone Furnace (Iron) only
 ui.render();
@@ -574,6 +570,28 @@ check('B: tooltip keeps the full original name', bTT && /^Burner Drill \(Iron\)/
 check('B: buy button aria-label keeps the full name',
   ui._cache.buildings.get('burnerIronDrill').btn.getAttribute('aria-label') === 'Burner Drill (Iron)');
 
+// A boiler unlocks beside the copper furnace. Neither isolated furnace should
+// receive a family header that visually appears to include the boiler.
+st.buildings.stoneFurnaceCopper = 1;
+st.activeBuildings.stoneFurnaceCopper = 1;
+st.buildings.stoneFurnaceIron = 1;
+st.activeBuildings.stoneFurnaceIron = 1;
+Object.assign(st.resources, { stone: 10, ironGear: 20, pipe: 20, ironPlate: 30 });
+ui.render();
+const boilerRow = ui._cache.buildings.get('steamPowerUnit');
+check('B: boiler unlocks after both stone furnaces are owned', !!boilerRow);
+check('B: isolated stone furnaces keep full names without misleading headers',
+  ui._cache.buildings.get('stoneFurnaceIron').nameEl.textContent === 'Stone Furnace (Iron)' &&
+  ui._cache.buildings.get('stoneFurnaceCopper').nameEl.textContent === 'Stone Furnace (Copper)' &&
+  !ui._cache.buildingHeaders.has('hdr:Stone Furnace::0'),
+  [...ui._cache.buildingHeaders.keys()].join(', '));
+if (boilerRow) boilerRow.btn.fire('click');
+check('B: building the boiler updates its owned count and active slider',
+  !!boilerRow &&
+  sim.state.buildings.steamPowerUnit === 1 &&
+  ui._cache.buildings.get('steamPowerUnit').countEl.textContent === '(1)' &&
+  !ui._cache.buildings.get('steamPowerUnit').slider.classList.contains('hidden'));
+
 // =========================================================================
 // PHASE 3 — full unlock: factory grid headers, order, titles, tooltips
 // =========================================================================
@@ -601,9 +619,9 @@ assertGridMatchesOracle(check, 'C: factory/all', ui._el['buildings-grid'],
 const hdrKeys = [...ui._cache.buildingHeaders.keys()];
 check('C: header keys use the hdr:<family>::<runIdx> shape', hdrKeys.length > 0 && hdrKeys.every(k => /^hdr:.+::\d+$/.test(k)), hdrKeys.join(', '));
 const hdrFamilies = new Set(hdrKeys.map(k => k.slice(4, k.lastIndexOf('::'))));
-check('C: only the 9 documented families get headers',
-  ['Burner Drill', 'Stone Furnace', 'Steel Furnace', 'Electric Furnace', 'Assembler 1', 'Assembler 2', 'Electric Drill', 'Chemical Plant', 'Centrifuge']
-    .every(f => hdrFamilies.has(f)) && hdrFamilies.size === 9,
+check('C: only families with adjacent runs get headers',
+  ['Burner Drill', 'Stone Furnace', 'Steel Furnace', 'Electric Furnace', 'Assembler 1', 'Assembler 2', 'Electric Drill', 'Chemical Plant']
+    .every(f => hdrFamilies.has(f)) && hdrFamilies.size === 8,
   [...hdrFamilies].join(', '));
 check('C: "Nuclear Reactor (40 MW)" row keeps its full name, never grouped',
   ui._cache.buildings.get('nuclearReactor').nameEl.textContent === 'Nuclear Reactor (40 MW)' &&
@@ -693,9 +711,9 @@ ui.switchFactorySubTab('craft');
   check('D: craft view = 23 rows', vis.length === 23, String(vis.length));
   assertGridMatchesOracle(check, 'D: factory/craft', ui._el['buildings-grid'],
     ui._cache.buildings, ui._cache.buildingHeaders, vis);
-  check('D: craft view headers = AM1, AM2×2 runs, Chem, Centrifuge',
-    ui._cache.buildingHeaders.size === 5 &&
-    ['hdr:Assembler 1::0', 'hdr:Assembler 2::0', 'hdr:Chemical Plant::0', 'hdr:Centrifuge::0', 'hdr:Assembler 2::1']
+  check('D: craft view headers = grouped AM1, AM2×2 runs, and Chem',
+    ui._cache.buildingHeaders.size === 4 &&
+    ['hdr:Assembler 1::0', 'hdr:Assembler 2::0', 'hdr:Chemical Plant::0', 'hdr:Assembler 2::1']
       .every(k => ui._cache.buildingHeaders.has(k)),
     [...ui._cache.buildingHeaders.keys()].join(', '));
 }
@@ -727,23 +745,23 @@ ui.switchTab('defense');
   check('E: defense = 9 rows', vis.length === 9, String(vis.length));
   assertGridMatchesOracle(check, 'E: defense', ui._el['defense-grid'],
     ui._cache.defense, ui._cache.defenseHeaders, vis);
-  // > 6 rows -> single-member runs DO get headers here (consistency rule).
+  // Singleton assembler rows stay full-name; the Assembler 2 run still gets a
+  // header because it has adjacent members.
   const a1 = ui._cache.defenseHeaders.get('hdr:Assembler 1::0');
   const a2 = ui._cache.defenseHeaders.get('hdr:Assembler 2::0');
-  check('E: single-member Assembler 1 header shown on a large tab (meta = hint only)',
-    !!a1 && a1.labelEl.textContent === 'Assembler 1' && a1.metaEl.textContent === '0.5×',
-    a1 && `${a1.labelEl.textContent} / ${a1.metaEl.textContent}`);
+  check('E: single-member Assembler 1 stays a full-name row without a header',
+    !a1 && ui._cache.defense.get('assemblerAmmo').nameEl.textContent === 'Assembler 1 (Firearm Mag)');
   check('E: Assembler 2 defense run ×3 with 0.75× hint',
     !!a2 && a2.labelEl.textContent === 'Assembler 2' && a2.metaEl.textContent === '×3 · 0.75×',
     a2 && `${a2.labelEl.textContent} / ${a2.metaEl.textContent}`);
-  check('E: ammo rows shorten to products',
-    ui._cache.defense.get('assemblerAmmo').nameEl.textContent === 'Firearm Mag' &&
+  check('E: singleton ammo stays full-name; grouped Assembler 2 ammo shortens',
+    ui._cache.defense.get('assemblerAmmo').nameEl.textContent === 'Assembler 1 (Firearm Mag)' &&
     ui._cache.defense.get('assemblerPiercingAmmo').nameEl.textContent === 'Piercing Mag' &&
     ui._cache.defense.get('assemblerCannonShell').nameEl.textContent === 'Cannon Shell');
   check('E: turrets/walls stay full names, no headers around them',
     ['gunTurret', 'laserTurret', 'artilleryTurret', 'stoneWall', 'steelWall']
       .every(k => ui._cache.defense.get(k).nameEl.textContent === Sim.BUILDING_DEFS[k].name) &&
-    ui._cache.defenseHeaders.size === 2);
+    ui._cache.defenseHeaders.size === 1);
   checkHeaderRunLengths(check, 'E: defense', ui._el['defense-grid'], ui._cache.defense, ui._cache.defenseHeaders);
 }
 
@@ -753,15 +771,14 @@ ui.switchTab('logistics');
   check('E: logistics = 10 rows', vis.length === 10, String(vis.length));
   assertGridMatchesOracle(check, 'E: logistics', ui._el['logistics-grid'],
     ui._cache.logistics, ui._cache.logisticsHeaders, vis);
-  // Single-member runs, but the tab has 10 rows (> 6) -> headers kept.
+  // Single-member runs stay full-name rows even on larger tabs.
   const l1 = ui._cache.logisticsHeaders.get('hdr:Assembler 1::0');
   const l2 = ui._cache.logisticsHeaders.get('hdr:Assembler 2::0');
-  check('E: logistics single-member headers with hints',
-    !!l1 && l1.metaEl.textContent === '0.5×' && !!l2 && l2.metaEl.textContent === '0.75×',
+  check('E: logistics singleton assembler rows stay ungrouped',
+    !l1 && !l2 &&
+    ui._cache.logistics.get('assemblerGreenSci').nameEl.textContent === 'Assembler 1 (Green Science)' &&
+    ui._cache.logistics.get('assemblerGreenSci2').nameEl.textContent === 'Assembler 2 (Green Science)',
     `${l1 && l1.metaEl.textContent} / ${l2 && l2.metaEl.textContent}`);
-  check('E: both science rows shorten to "Green Science"',
-    ui._cache.logistics.get('assemblerGreenSci').nameEl.textContent === 'Green Science' &&
-    ui._cache.logistics.get('assemblerGreenSci2').nameEl.textContent === 'Green Science');
   check('E: radar/scrubber/requester/trains/bus rows stay full names',
     ['radar', 'scrubber', 'requesterStation', 'cargoTrain', 'trainDepot', 'busLane', 'busUpgrade', 'busUpgrade2']
       .every(k => ui._cache.logistics.get(k).nameEl.textContent === Sim.BUILDING_DEFS[k].name));
@@ -774,21 +791,15 @@ ui.switchTab('space');
   check('E: space = 18 rows', vis.length === 18, String(vis.length));
   assertGridMatchesOracle(check, 'E: space', ui._el['space-grid'],
     ui._cache.space, ui._cache.spaceHeaders, vis);
-  // Assembler 2 forms 4 separate runs here (Superconductor + Electromagnetic
-  // Sci are ADJACENT in def order -> one ×2 run; the end-of-grid Cryogenic
-  // Sci run is included). Single-member runs on this > 6-row tab keep their
-  // header (hint-only meta, no ×1 count).
-  check('E: 4 Assembler 2 headers (runs: 1, 2, 1, 1)',
-    ui._cache.spaceHeaders.size === 4 &&
-    [0, 1, 2, 3].every(o => ui._cache.spaceHeaders.has(`hdr:Assembler 2::${o}`)) &&
-    !ui._cache.spaceHeaders.has('hdr:Assembler 2::4'),
+  // Assembler 2 forms 4 separate runs here. Only Superconductor +
+  // Electromagnetic Sci are adjacent, so only that pair gets a header.
+  check('E: only the adjacent Assembler 2 pair gets a header',
+    ui._cache.spaceHeaders.size === 1 &&
+    ui._cache.spaceHeaders.has('hdr:Assembler 2::0'),
     [...ui._cache.spaceHeaders.keys()].join(', '));
-  check('E: space header metas = hint-only singles + one ×2 run',
-    ui._cache.spaceHeaders.get('hdr:Assembler 2::0').metaEl.textContent === '0.75×' &&
-    ui._cache.spaceHeaders.get('hdr:Assembler 2::1').metaEl.textContent === '×2 · 0.75×' &&
-    ui._cache.spaceHeaders.get('hdr:Assembler 2::2').metaEl.textContent === '0.75×' &&
-    ui._cache.spaceHeaders.get('hdr:Assembler 2::3').metaEl.textContent === '0.75×',
-    [0, 1, 2, 3].map(o => ui._cache.spaceHeaders.get(`hdr:Assembler 2::${o}`).metaEl.textContent).join(' | '));
+  check('E: grouped Assembler 2 pair shows its count and speed hint',
+    ui._cache.spaceHeaders.get('hdr:Assembler 2::0').metaEl.textContent === '×2 · 0.75×',
+    ui._cache.spaceHeaders.get('hdr:Assembler 2::0').metaEl.textContent);
   check('E: adjacent Assembler 2 buildings share one ×2 run',
     ui._cache.space.get('assemblerSuperconductor').nameEl.textContent === 'Superconductor' &&
     ui._cache.space.get('assemblerElectromagneticSci').nameEl.textContent === 'Electromagnetic Sci');
@@ -796,8 +807,8 @@ ui.switchTab('space');
   check('E: space planet buildings stay full names',
     ['bigMiningDrill', 'foundry', 'scrapCollector', 'recycler', 'yumakoHarvester', 'biochamber', 'lithiumExtractor', 'cryogenicPlant', 'fusionReactor']
       .every(k => ui._cache.space.get(k).nameEl.textContent === Sim.BUILDING_DEFS[k].name));
-  check('E: end-of-grid run (Cryogenic Sci) has header + product title',
-    ui._cache.space.get('assemblerCryogenicSci').nameEl.textContent === 'Cryogenic Sci');
+  check('E: singleton end-of-grid Assembler 2 row keeps its full name',
+    ui._cache.space.get('assemblerCryogenicSci').nameEl.textContent === 'Assembler 2 (Cryogenic Sci)');
 }
 
 // =========================================================================

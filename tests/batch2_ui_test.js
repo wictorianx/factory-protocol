@@ -13,7 +13,7 @@
 // Runs against the REAL sim APIs when the concurrent sim.js batch-2 changes
 // have landed; otherwise installs contract-shaped mocks (flagged in output).
 const fs = require('fs');
-const hmp = require('C:/Users/Bits/Downloads/engame/node_modules/node-html-parser');
+const hmp = require('node-html-parser');
 
 // ---- Patch a node-html-parser element with the few DOM APIs ui.js/main.js use ----
 function patchEl(el) {
