@@ -154,7 +154,7 @@
         'prestige-section', 'prestige-points', 'prestige-mult', 'prestige-avail',
         'prestige-count-row', 'prestige-count', 'btn-prestige',
         'manual-grid', 'factory-controls-bar', 'chk-smart-craft', 'show-hidden-wrap',
-        'chk-show-hidden', 'hidden-count', 'qty-bar', 'buildings-divider',
+        'chk-show-hidden', 'hidden-count', 'qty-bar', 'btn-global-reserve', 'buildings-divider',
         'factory-subtabs', 'buildings-grid', 'pocket-craft-grid',
         'active-tech-name', 'active-tech-stalled', 'btn-cancel-research', 'active-tech-progress', 'active-tech-bar',
         'research-queue-bar', 'research-queue-list', 'tech-grid',
@@ -201,6 +201,7 @@
       this._el['btn-export'].addEventListener('click', () => this.openExportModal());
       this._el['btn-wipe'].addEventListener('click', () => this.openResetModal());
       this._el['btn-hotkeys'].addEventListener('click', () => this.openHotkeysModal());
+      this._el['btn-global-reserve'].addEventListener('click', () => this.openGlobalReserveModal());
       // Achievements modal (guarded: button may be absent in stripped-down hosts)
       const achBtn = this._el['btn-achievements'];
       if (achBtn) achBtn.addEventListener('click', () => this.openAchievementsModal());
@@ -429,6 +430,7 @@
       this._renderAchievementsButton();
       this._renderTabs(unlocks);
       this._renderLeftSidebar(st, tel, unlocks);
+      this._renderSharedControls(unlocks);
 
       // Render active tab (plus always keep factory controls synced).
       // Inactive tabs are only re-rendered by switchTab(): rebuilding all six
@@ -555,7 +557,7 @@
           name: RESOURCE_DEFS[k].name,
           val: st.resources[k] || 0,
           cap: this.sim.getStorageCap(k),
-          reserve: st.minReserve[k] || 0,
+          reserve: this.sim.getMinReserve(k),
           rate: tel.rates[k] || 0,
           overflow: oilOverflow && k === 'crudeOil'
         }));
@@ -660,6 +662,11 @@
       }
     }
 
+    _renderSharedControls(unlocks) {
+      this._setHidden(this._el['qty-bar'], !unlocks.showQtyBar);
+      this._setText(this._el['btn-global-reserve'], `Default reserve: ${this.sim.state.globalMinReserve || 0}`);
+    }
+
     _renderFactoryTab(st, unlocks) {
       const allManuals = this.sim.getManualActions();
       const allUnlockedBlds = this.sim.getUnlockedBuildings('factory');
@@ -730,8 +737,6 @@
       if (this._el['chk-show-hidden'].checked !== this.showHidden) {
         this._el['chk-show-hidden'].checked = this.showHidden;
       }
-      this._setHidden(this._el['qty-bar'], !unlocks.showQtyBar);
-
       // Factory sub-tabs & buildings
       this._setHidden(this._el['buildings-divider'], allUnlockedBlds.length === 0);
       this._setHidden(this._el['factory-subtabs'], allUnlockedBlds.length < 4);
@@ -1513,7 +1518,7 @@
       this._renderRailSection(st);
 
       const unlockedLogistics = this.sim.getUnlockedBuildings('logistics');
-      this._renderBuildingGrid(this._el['logistics-grid'], this._cache.logistics, unlockedLogistics, false, false, this._cache.logisticsHeaders);
+      this._renderBuildingGrid(this._el['logistics-grid'], this._cache.logistics, unlockedLogistics, true, false, this._cache.logisticsHeaders);
     }
 
     // -----------------------------------------------------------------------
@@ -2062,7 +2067,7 @@
       }
 
       const unlockedDefense = this.sim.getUnlockedBuildings('defense');
-      this._renderBuildingGrid(this._el['defense-grid'], this._cache.defense, unlockedDefense, false, false, this._cache.defenseHeaders);
+      this._renderBuildingGrid(this._el['defense-grid'], this._cache.defense, unlockedDefense, true, false, this._cache.defenseHeaders);
     }
 
     _renderSpaceTab(st) {
@@ -2925,12 +2930,13 @@
         { producers: [], consumers: [], prodTotal: 0, consTotal: 0, net: 0 };
       const stored = this.sim.state.resources[ttData.resKey] || 0;
       const cap = this.sim.getStorageCap(ttData.resKey);
-      const reserve = this.sim.state.minReserve[ttData.resKey] || 0;
+      const reserve = this.sim.getMinReserve(ttData.resKey);
+      const hasOverride = Object.prototype.hasOwnProperty.call(this.sim.state.minReserve, ttData.resKey);
 
       this._setText(this._el['tt-title'], ttData.name);
       const storedStr = stored >= 1000 ? `${(stored / 1000).toFixed(2)}k` : stored.toFixed(1);
       const capStr = cap >= 1000 ? `${(cap / 1000).toFixed(1)}k` : cap;
-      const resvStr = reserve > 0 ? ` · Reserve: ${reserve}` : '';
+      const resvStr = ` · Reserve: ${reserve}${hasOverride ? ' (resource override)' : ' (global default)'}`;
       this._setText(this._el['tt-desc'], `Stored: ${storedStr} / ${capStr}${resvStr} (click to configure)`);
 
       const costEl = this._el['tt-costs'];
@@ -3023,7 +3029,9 @@
       if (!def) return;
       const stored = Math.floor(this.sim.state.resources[resKey] || 0);
       const cap = this.sim.getStorageCap(resKey);
-      const curReserve = this.sim.state.minReserve[resKey] || 0;
+      const hasOverride = Object.prototype.hasOwnProperty.call(this.sim.state.minReserve, resKey);
+      const globalReserve = this.sim.state.globalMinReserve || 0;
+      const curReserve = hasOverride ? this.sim.state.minReserve[resKey] : globalReserve;
 
       this._setText(this._el['modal-title'], `${def.name} — Storage & Reserve`);
       const body = this._el['modal-body'];
@@ -3036,7 +3044,7 @@
       const help = document.createElement('p');
       help.className = 'text-muted';
       help.style.margin = '0';
-      help.textContent = 'Min reserve: smelters and assemblers will not consume this item below X (kept for manual builds/power).';
+      help.textContent = `Production keeps this amount in reserve. Global default: ${globalReserve}. A resource-specific value overrides it; use Global to inherit again.`;
 
       const inputRow = document.createElement('div');
       inputRow.className = 'fp-kv-row';
@@ -3074,7 +3082,22 @@
       saveBtn.className = 'kg-btn';
       saveBtn.textContent = 'Apply';
       saveBtn.addEventListener('click', () => {
-        this.sim.setMinReserve(resKey, input.value);
+        if (!input.value.trim() || !this.sim.setMinReserve(resKey, input.value)) {
+          help.textContent = 'Enter a valid non-negative whole number.';
+          help.classList.add('text-red');
+          return;
+        }
+        this.closeModal();
+        this.render();
+      });
+
+      const inheritBtn = document.createElement('button');
+      inheritBtn.type = 'button';
+      inheritBtn.className = 'kg-btn';
+      inheritBtn.textContent = `Use Global (${globalReserve})`;
+      inheritBtn.disabled = !hasOverride;
+      inheritBtn.addEventListener('click', () => {
+        this.sim.clearMinReserveOverride(resKey);
         this.closeModal();
         this.render();
       });
@@ -3085,7 +3108,68 @@
       closeBtn.textContent = 'Cancel';
       closeBtn.addEventListener('click', () => this.closeModal());
 
-      foot.append(saveBtn, closeBtn);
+      foot.append(saveBtn, inheritBtn, closeBtn);
+      this._setHidden(this._el['modal-backdrop'], false);
+      input.focus();
+    }
+
+    openGlobalReserveModal() {
+      const globalReserve = this.sim.state.globalMinReserve || 0;
+      this._setText(this._el['modal-title'], 'Global Resource Reserve');
+      const body = this._el['modal-body'];
+      body.textContent = '';
+
+      const help = document.createElement('p');
+      help.className = 'text-muted';
+      help.style.margin = '0';
+      help.textContent = 'Production keeps this amount of each resource. Individual resource settings override this default.';
+
+      const inputRow = document.createElement('div');
+      inputRow.className = 'fp-kv-row';
+      const label = document.createElement('label');
+      label.className = 'fp-kv-label';
+      label.textContent = 'Default minimum:';
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '0';
+      input.step = '1';
+      input.className = 'fp-input kg-mono';
+      input.value = String(globalReserve);
+      inputRow.append(label, input);
+
+      const presets = document.createElement('div');
+      presets.className = 'fp-reserve-presets kg-mono';
+      for (const value of [0, 5, 10, 25, 50, 100]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'fp-chip';
+        button.textContent = String(value);
+        button.addEventListener('click', () => { input.value = String(value); });
+        presets.appendChild(button);
+      }
+      body.append(help, inputRow, presets);
+
+      const foot = this._el['modal-footer'];
+      foot.textContent = '';
+      const apply = document.createElement('button');
+      apply.type = 'button';
+      apply.className = 'kg-btn';
+      apply.textContent = 'Apply Default';
+      apply.addEventListener('click', () => {
+        if (!input.value.trim() || !this.sim.setGlobalMinReserve(input.value)) {
+          help.textContent = 'Enter a valid non-negative whole number.';
+          help.classList.add('text-red');
+          return;
+        }
+        this.closeModal();
+        this.render();
+      });
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'kg-btn';
+      close.textContent = 'Cancel';
+      close.addEventListener('click', () => this.closeModal());
+      foot.append(apply, close);
       this._setHidden(this._el['modal-backdrop'], false);
       input.focus();
     }

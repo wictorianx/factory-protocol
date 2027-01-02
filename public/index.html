@@ -63,6 +63,7 @@
       <div>
         <div class="fp-sec-head">
           <span class="fp-sec-title">Resources</span>
+          <button id="btn-global-reserve" type="button" class="kg-link fp-reserve-global" title="Set the default minimum amount to retain for resources">Default reserve: 5</button>
           <span id="bus-indicator" class="fp-sec-sub kg-mono hidden">Bus: 0.0/15/s</span>
         </div>
 
@@ -91,6 +92,16 @@
         <button type="button" id="tab-space" data-tab="space" class="kg-tab hidden">Space</button>
       </nav>
 
+      <div class="fp-global-controls">
+        <div id="qty-bar" class="fp-qty-bar kg-mono hidden" aria-label="Building purchase quantity">
+          <span class="text-muted">Buy:</span>
+          <button type="button" data-qty="1" class="kg-link kg-link-active">1x</button>
+          <button type="button" data-qty="5" class="kg-link">5x</button>
+          <button type="button" data-qty="10" class="kg-link">10x</button>
+          <button type="button" data-qty="max" class="kg-link">max</button>
+        </div>
+      </div>
+
       <!-- TAB 1: FACTORY -->
       <section id="view-factory" class="fp-view">
         <div id="manual-grid" class="fp-btn-grid"></div>
@@ -112,13 +123,6 @@
               <input type="checkbox" id="chk-show-hidden" />
               <span>Show hidden (<span id="hidden-count">0</span>)</span>
             </label>
-          </div>
-          <div id="qty-bar" class="fp-qty-bar kg-mono hidden">
-            <span class="text-muted">Buy:</span>
-            <button type="button" data-qty="1" class="kg-link kg-link-active">1x</button>
-            <button type="button" data-qty="5" class="kg-link">5x</button>
-            <button type="button" data-qty="10" class="kg-link">10x</button>
-            <button type="button" data-qty="max" class="kg-link">max</button>
           </div>
         </div>
 

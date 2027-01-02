@@ -370,6 +370,45 @@ console.log('── 4. Requester statuses, rates & stalls ──');
 }
 
 // ════════════════════════════════════════════════════════════════
+console.log('── Resource reserve defaults & overrides ──');
+{
+  const fresh = new FactorySimulation();
+  check('fresh global reserve defaults to 5', fresh.state.globalMinReserve === 5);
+  check('fresh resource reserve inherits global default', fresh.getMinReserve('ironOre') === 5);
+  check('unknown resources have no reserve', fresh.getMinReserve('unknown') === 0);
+  fresh.setMinReserve('ironOre', 0);
+  const roundTrip = new FactorySimulation(fresh.exportState());
+  check('save round-trip preserves global default and explicit zero override',
+    roundTrip.state.globalMinReserve === 5 && roundTrip.getMinReserve('ironOre') === 0);
+  fresh.clearMinReserveOverride('ironOre');
+
+  const legacy = new FactorySimulation({ resources: { ironOre: 14 } });
+  check('legacy save without global reserve keeps old zero default',
+    legacy.state.globalMinReserve === 0 && legacy.getMinReserve('ironOre') === 0);
+  check('legacy save still respects saved per-resource reserve', (() => {
+    const oldSave = new FactorySimulation({ minReserve: { ironOre: 3 } });
+    return oldSave.getMinReserve('ironOre') === 3;
+  })());
+
+  fresh.state.resources.ironOre = 14;
+  check('production retains global reserve (14 cannot spend 10 + 5)',
+    fresh.canAffordProduction({ ironOre: 10 }) === false);
+  check('resource override replaces global reserve',
+    fresh.setMinReserve('ironOre', 4) && fresh.getMinReserve('ironOre') === 4 &&
+    fresh.canAffordProduction({ ironOre: 10 }) === true);
+  check('explicit zero override disables reserve for resource',
+    fresh.setMinReserve('ironOre', 0) && fresh.getMinReserve('ironOre') === 0 &&
+    fresh.canAffordProduction({ ironOre: 14 }) === true);
+  check('clearing override restores inherited global reserve',
+    fresh.clearMinReserveOverride('ironOre') && fresh.getMinReserve('ironOre') === 5 &&
+    fresh.canAffordProduction({ ironOre: 10 }) === false);
+  check('global reserve setter clamps negative values to zero',
+    fresh.setGlobalMinReserve(-5) && fresh.state.globalMinReserve === 0);
+  check('global reserve setter rejects non-finite values',
+    fresh.setGlobalMinReserve('nope') === false);
+}
+
+// ════════════════════════════════════════════════════════════════
 console.log('── 5. Storage Tank capBonus & oil overflow ──');
 {
   const sim = new FactorySimulation();

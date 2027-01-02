@@ -1478,6 +1478,7 @@
         },
         lowOreWarned: {},
         minReserve: {},
+        globalMinReserve: 5,
         // v2 Batch 2: Requester Station configs — per building key
         // { resource: '<resKey>', target: <number> }. Empty by default.
         requesterConfig: {},
@@ -1580,6 +1581,11 @@
         patches: { ...base.patches, ...(parsed.patches || {}) },
         lowOreWarned: { ...base.lowOreWarned, ...(parsed.lowOreWarned || {}) },
         minReserve: { ...(parsed.minReserve || {}) },
+        // Older saves predate the global default; keep their previous
+        // no-default behavior instead of unexpectedly holding back resources.
+        globalMinReserve: Object.prototype.hasOwnProperty.call(parsed, 'globalMinReserve')
+          ? parsed.globalMinReserve
+          : 0,
         buildings: { ...base.buildings, ...(parsed.buildings || {}) },
         activeBuildings: { ...(parsed.activeBuildings || {}) },
         hiddenBuildings: { ...(parsed.hiddenBuildings || {}) },
@@ -1651,6 +1657,7 @@
         Object.prototype.hasOwnProperty.call(DIFFICULTY_DEFS, st.difficulty)
         ? st.difficulty
         : 'normal';
+      st.globalMinReserve = Math.max(0, Math.floor(numOr(st.globalMinReserve, 0, 0, 1e9)));
       st.researchProgressSec = Math.max(0, numOr(st.researchProgressSec, 0, 0, Infinity));
       st.handcraftProgress = Math.max(0, numOr(st.handcraftProgress, 0, 0, Infinity));
       st.boilerFuelKJ = Math.max(0, numOr(st.boilerFuelKJ, 0, 0, Infinity));
@@ -1676,6 +1683,10 @@
         st.crafterLoaded[k] = !!st.crafterLoaded[k];
       }
       for (const k of Object.keys(st.minReserve)) {
+        if (!RESOURCE_DEFS[k]) {
+          delete st.minReserve[k];
+          continue;
+        }
         st.minReserve[k] = Math.max(0, Math.floor(numOr(st.minReserve[k], 0, 0, 1e9)));
       }
       for (const k of Object.keys(st.techProgress)) {
@@ -2081,11 +2092,24 @@
     }
 
     canAffordProduction(costObj) {
-      const st = this.state;
       for (const [k, v] of Object.entries(costObj)) {
-        const resMin = st.minReserve[k] || 0;
-        if ((st.resources[k] || 0) < v + resMin) return false;
+        const resMin = this.getMinReserve(k);
+        if ((this.state.resources[k] || 0) < v + resMin) return false;
       }
+      return true;
+    }
+
+    getMinReserve(resKey) {
+      if (!RESOURCE_DEFS[resKey]) return 0;
+      const reserves = this.state.minReserve || {};
+      if (Object.prototype.hasOwnProperty.call(reserves, resKey)) return reserves[resKey] || 0;
+      return this.state.globalMinReserve || 0;
+    }
+
+    setGlobalMinReserve(amount) {
+      const val = Number(amount);
+      if (!Number.isFinite(val)) return false;
+      this.state.globalMinReserve = Math.max(0, Math.min(1e9, Math.floor(val)));
       return true;
     }
 
@@ -3130,12 +3154,16 @@
 
     setMinReserve(resKey, amount) {
       if (!RESOURCE_DEFS[resKey]) return false;
-      const val = Math.max(0, Math.floor(Number(amount) || 0));
-      if (val <= 0) {
-        delete this.state.minReserve[resKey];
-      } else {
-        this.state.minReserve[resKey] = val;
-      }
+      const n = Number(amount);
+      if (!Number.isFinite(n)) return false;
+      const val = Math.max(0, Math.min(1e9, Math.floor(n)));
+      this.state.minReserve[resKey] = val;
+      return true;
+    }
+
+    clearMinReserveOverride(resKey) {
+      if (!RESOURCE_DEFS[resKey]) return false;
+      delete this.state.minReserve[resKey];
       return true;
     }
 
