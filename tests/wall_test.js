@@ -5,7 +5,7 @@
 // Works whether or not the sim.js wall/scrubber changes have landed (guards tested
 // via shadowed methods; real defs used when present).
 const fs = require('fs');
-const hmp = require('C:/Users/Bits/Downloads/engame/node_modules/node-html-parser');
+const hmp = require('node-html-parser');
 
 // ---- Patch a node-html-parser element with the few DOM APIs ui.js uses ----
 function patchEl(el) {

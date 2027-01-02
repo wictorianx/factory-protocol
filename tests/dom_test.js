@@ -1,6 +1,6 @@
 // DOM-level integration test: real index.html + real sim.js + real ui.js (patched minimal DOM)
 const fs = require('fs');
-const hmp = require('C:/Users/Bits/Downloads/engame/node_modules/node-html-parser');
+const hmp = require('node-html-parser');
 
 // ---- Patch a node-html-parser element with the few DOM APIs ui.js uses ----
 function patchEl(el) {

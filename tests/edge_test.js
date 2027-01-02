@@ -7,7 +7,7 @@
 // of every sprint building, and HTML placeholder/render format consistency.
 // Harness: node-html-parser patched minimal DOM (same approach as dom_test/wall_test).
 const fs = require('fs');
-const hmp = require('C:/Users/Bits/Downloads/engame/node_modules/node-html-parser');
+const hmp = require('node-html-parser');
 
 // ---- Patch a node-html-parser element with the few DOM APIs ui.js uses ----
 function patchEl(el) {

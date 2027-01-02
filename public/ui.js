@@ -916,18 +916,10 @@
       // extra items inserted above runs, so getUnlockedBuildings order
       // (hotkeys, discovery flow, unlock order) is preserved exactly.
       //
-      // Single-member-header rule: a run of exactly one building gets NO
-      // header when the family appears exactly once in this grid AND the grid
-      // shows <= 6 rows (early-game clutter guard — a lone "Burner Drill
-      // (Iron)" stays a plain full-name row). Larger grids keep the header
-      // for consistency, and a family split across separate runs gets a
-      // header at every run start (documented, acceptable).
+      // Only grouped runs get headers. A header above one row can make the
+      // unrelated row beside it in the two-column grid look like a member of
+      // that family, especially when a newly unlocked building grows the grid.
       const famOf = items.map(it => it.fam);
-      const familyTotals = new Map();
-      for (const fam of famOf) {
-        if (fam) familyTotals.set(fam.family, (familyTotals.get(fam.family) || 0) + 1);
-      }
-      const rowCount = items.length;
       const gridItems = [];
       const runOccurrence = new Map();
       let i = 0;
@@ -937,8 +929,7 @@
         let j = i;
         while (j < items.length && famOf[j] && famOf[j].family === fam.family) j++;
         const runLen = j - i;
-        const suppress = runLen === 1 && familyTotals.get(fam.family) === 1 && rowCount <= 6;
-        if (!suppress) {
+        if (runLen >= 2) {
           const occ = runOccurrence.get(fam.family) || 0;
           runOccurrence.set(fam.family, occ + 1);
           gridItems.push({
