@@ -133,7 +133,11 @@ body {
 
 @media (max-width: 1080px) {
   .fp-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fp-layout > .kg-panel {
+    min-width: 0;
   }
 }
 
@@ -171,6 +175,7 @@ body {
 /* Section Headers & Footers */
 .fp-sec-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid var(--border-dim);
@@ -320,7 +325,7 @@ body {
 
 @media (max-width: 640px) {
   .fp-btn-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -392,6 +397,29 @@ body {
   font-size: 11px;
 }
 
+.fp-global-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  padding: 6px 12px 0;
+}
+
+.fp-alt-mode {
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.fp-alt-mode[aria-pressed="true"] {
+  color: var(--accent-amber);
+}
+
+.fp-reserve-global {
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 /* Buttons & Links */
 .kg-btn {
   background-color: var(--bg-btn);
@@ -445,6 +473,7 @@ body {
   display: flex;
   align-items: stretch;
   gap: 4px;
+  min-width: 0;
   height: 34px;
   min-height: 34px;
   max-height: 34px;
@@ -517,12 +546,11 @@ body {
 .fp-bld-header {
   grid-column: 1 / -1;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
-  height: 20px;
-  min-height: 20px;
+  min-height: 28px;
   margin-top: 8px;
-  padding: 0 2px;
+  padding: 0 2px 2px;
   border-bottom: 1px solid var(--border-dim);
   color: var(--text-muted);
   font-family: var(--font-sans);
@@ -539,6 +567,32 @@ body {
   margin-top: 0;
 }
 
+.fp-bld-header-toggle {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.fp-bld-header-toggle:hover {
+  color: var(--text-bright);
+}
+
+.fp-bld-header-caret {
+  width: 12px;
+  flex-shrink: 0;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
 .fp-bld-header-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -553,6 +607,26 @@ body {
   font-size: 10px;
   font-weight: 400;
   letter-spacing: 0.02em;
+}
+
+.fp-bld-icon {
+  display: inline-flex;
+  width: 20px;
+  min-width: 20px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.fp-bld-header-icon {
+  font-size: 13px;
+}
+
+.fp-bld-header-hide {
+  flex-shrink: 0;
 }
 
 /* Shaded whole-button active slider */

@@ -305,6 +305,41 @@ check('no NaN/undefined garbage in grids on fresh save', gridGarbage.length === 
 ui.closeModal();
 
 // =========================================================================
+// PHASE 0.5 — shared quantity and global resource reserve controls
+// =========================================================================
+console.log('\n--- Phase 0.5: shared controls ---');
+
+check('fresh save displays default reserve of 5',
+  sim.state.globalMinReserve === 5 && ui._el['btn-global-reserve'].textContent === 'Default reserve: 5');
+ui._el['btn-global-reserve'].fire('click');
+check('global reserve control opens its modal', modalOpen() &&
+  ui._el['modal-title'].textContent === 'Global Resource Reserve');
+modalInput().value = '';
+footerBtn('Apply Default').fire('click');
+check('empty global reserve reports validation and keeps modal open',
+  modalOpen() && findWithClass(ui._el['modal-body'], 'text-red').length > 0);
+modalInput().value = '12';
+footerBtn('Apply Default').fire('click');
+check('global reserve modal applies value and updates shared label',
+  sim.state.globalMinReserve === 12 &&
+  ui._el['btn-global-reserve'].textContent === 'Default reserve: 12' && !modalOpen());
+
+ui.openResourceModal('ironPlate');
+check('resource reserve input inherits global value', modalInput().value === '12');
+modalInput().value = '';
+footerBtn('Apply').fire('click');
+check('empty resource reserve reports validation and keeps modal open',
+  modalOpen() && findWithClass(ui._el['modal-body'], 'text-red').length > 0);
+modalInput().value = '0';
+footerBtn('Apply').fire('click');
+check('resource zero is stored as an explicit override', sim.getMinReserve('ironPlate') === 0);
+ui.openResourceModal('ironPlate');
+footerBtn('Use Global (12)').fire('click');
+check('Use Global clears override and inherits default', sim.getMinReserve('ironPlate') === 12);
+sim.setGlobalMinReserve(5);
+ui.render();
+
+// =========================================================================
 // PHASE 1 — row affordances: ⚙ visible only when owned; buy still buys
 // =========================================================================
 console.log('\n--- Phase 1: row affordances ---');
@@ -340,6 +375,35 @@ check('buy button click calls sim.buyBuilding(requesterStation, 1)',
   buyCalls.length === 1 && buyCalls[0][0] === 'requesterStation' && buyCalls[0][1] === 1,
   JSON.stringify(buyCalls));
 check('buy button click does NOT open config modal', !modalOpen());
+
+// The shared quantity selector drives purchases on all building tabs.
+st.buildings.stoneFurnaceIron = 1;
+st.activeBuildings.stoneFurnaceIron = 1;
+ui.render();
+check('quantity selector is visible once two machines are owned',
+  !ui._el['qty-bar'].classList.contains('hidden'));
+ui.setBuyMultiplier(5);
+const multiBuyCalls = [];
+const restoreMultiBuy = shadowMethod('buyBuilding', function (k, m) { multiBuyCalls.push([k, m]); });
+reqEntry.btn.fire('click');
+check('logistics building buy uses shared 5x quantity',
+  multiBuyCalls.length === 1 && multiBuyCalls[0][0] === 'requesterStation' && multiBuyCalls[0][1] === 5,
+  JSON.stringify(multiBuyCalls));
+
+st.tech.military = true;
+ui.switchTab('defense');
+check('shared quantity selector remains visible on defense tab',
+  !ui._el['qty-bar'].classList.contains('hidden'));
+const defenseEntry = ui._cache.defense.get('gunTurret');
+check('defense building row is available for quantity test', !!defenseEntry);
+multiBuyCalls.length = 0;
+if (defenseEntry) defenseEntry.btn.fire('click');
+check('defense building buy uses shared 5x quantity',
+  multiBuyCalls.length === 1 && multiBuyCalls[0][0] === 'gunTurret' && multiBuyCalls[0][1] === 5,
+  JSON.stringify(multiBuyCalls));
+restoreMultiBuy();
+ui.setBuyMultiplier(1);
+ui.switchTab('logistics');
 
 // ⚙ hidden again when not owned (row stays in grid: reqTech gate satisfied)
 st.buildings.requesterStation = 0;
@@ -631,8 +695,8 @@ check('no ⚠ marker without oilOverflow', oilRow && !oilRow.nameEl.textContent.
 
 sim.telemetry.oilOverflow = true;
 ui.render();
-check('⚠ marker appears when oilOverflow true',
-  oilRow.nameEl.textContent === 'Crude Oil ⚠', oilRow.nameEl.textContent);
+check('global reserve marker and ⚠ appear when oilOverflow true',
+  oilRow.nameEl.textContent === 'Crude Oil [R] ⚠', oilRow.nameEl.textContent);
 check('marker row is amber', oilRow.nameEl.classList.contains('text-amber'));
 
 // Composes with the reserve [R] marker

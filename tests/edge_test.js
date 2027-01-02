@@ -268,7 +268,8 @@ for (const rk of ['cannonShell', 'asteroidChunk', 'holmiumPlate']) {
   check('B: ledger has ' + rk, ui._cache.resources.has(rk));
 }
 const shellRow = ui._cache.resources.get('cannonShell');
-check('B: cannonShell ledger name resolved', shellRow && shellRow.nameEl.textContent === 'Cannon Shell',
+check('B: cannonShell ledger name resolved with global reserve marker',
+  shellRow && shellRow.nameEl.textContent === 'Cannon Shell [R]',
   shellRow && shellRow.nameEl.textContent);
 // cap = inter base 1000 + 5 ironChest x1000 + 5 steelWarehouse x5000 = 31000
 check('B: cannonShell ledger amt/cap format', shellRow && shellRow.amtEl.textContent === '600/31.0k',
